@@ -114,6 +114,19 @@ function genCity(seed){
     const top=prevTop+th;
     // башня
     addSolid(cx,prevTop+th/2,cz,tw,th,tw,'gray');box(gray,cx,prevTop+th/2,cz,tw,th,tw);
+    // wallrun-полоса на грани к прошлой башне — паркурный маршрут наверх без хвата
+    if(rng()<0.5&&t>0){
+      const offP=(rng()-0.5)*(tw-4);
+      const y0p=prevTop+0.8,y1p=top-1.4;
+      if(y1p>y0p+3){
+        const ph=y1p-y0p,pcy=(y0p+y1p)/2;
+        let px2,pz2,psx,psz,lipx,lipz,lsx,lsz;
+        if(dx!==0){px2=cx-dx*(tw/2+0.18);pz2=cz+offP;psx=0.35;psz=3.2;lipx=px2-dx*0.62;lipz=pz2;lsx=0.95;lsz=psz;}
+        else{px2=cx+offP;pz2=cz-dz*(tw/2+0.18);psx=3.2;psz=0.35;lipx=px2;lipz=pz2-dz*0.62;lsx=psx;lsz=0.95;}
+        addSolid(px2,pcy,pz2,psx,ph,psz,'orange',{grab:true});box(orange,px2,pcy,pz2,psx,ph,psz);
+        addSolid(lipx,top-1.15,lipz,lsx,0.3,lsz,'orange',{grab:true});box(orange,lipx,top-1.15,lipz,lsx,0.3,lsz); // выступ наверху полосы
+      }
+    }
     // балка от края прошлой площадки к фасаду башни (оранжевая: путь)
     const ax=prevC.x+dx*(prevHalf-0.6),az=prevC.z+dz*(prevHalf-0.6);
     const bx=cx-dx*(tw/2+0.15),bz=cz-dz*(tw/2+0.15);
@@ -125,7 +138,7 @@ function genCity(seed){
     if(t===0){for(const m of [0.3,0.5,0.7])spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
     else if(rng()<0.8){const m=0.3+rng()*0.4;spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
     // лестница уступов по фасадам
-    let ly=beamY+2.1;
+    let ly=beamY+1.55;
     let side=(dir+2)%4;
     while(ly<top-1.2){
       const off=(rng()-0.5)*(tw-3.6);
@@ -135,7 +148,7 @@ function genCity(seed){
       if(nx!==0){lx=fx;lz=cz+off;sx=0.45;sz=3.4;}else{lx=cx+off;lz=fz;sx=3.4;sz=0.45;}
       addSolid(lx,ly,lz,sx,0.3,sz,'orange',{grab:true});box(orange,lx,ly,lz,sx,0.3,sz);
       if(rng()<0.5)spawnShard(lx+nx*0.6,ly+0.75,lz+nz*0.6);
-      ly+=1.7+rng()*0.4;
+      ly+=1.25+rng()*0.3; // прыгабельные ступени: вверх можно паркуром, хват — быстрее
       side=(side+(rng()<0.5?1:3))%4;
     }
     // труба-шорткат
@@ -148,6 +161,15 @@ function genCity(seed){
       const p0=beamY+2.6;
       const plen=Math.min(top-p0-1.0,4.5+rng()*2);
       if(plen>2){addSolid(px0,p0+plen/2,pz0,0.3,plen,0.3,'orange',{grab:true});box(orange,px0,p0+plen/2,pz0,0.3,plen,0.3);}
+    }
+    // крышные блоки: vault-цепочки и перекаты по крышам
+    const propsN=1+((rng()*2)|0);
+    for(let pi=0;pi<propsN;pi++){
+      const ps=1.1+rng()*0.8,ph2=0.55;
+      const pox=cx+(rng()-0.5)*(tw-2.4),poz=cz+(rng()-0.5)*(tw-2.4);
+      if(Math.hypot(pox-cx,poz-cz)<1.9)continue;
+      addSolid(pox,top+ph2/2,poz,ps,ph2,ps,'gray');box(gray,pox,top+ph2/2,poz,ps,ph2,ps);
+      if(rng()<0.5)spawnShard(pox,top+ph2+0.7,poz);
     }
     // маяк (цель) или чекпойнт
     if(t===TIERS-1){
@@ -184,7 +206,7 @@ function genCity(seed){
 const player={
   pos:new THREE.Vector3(0,0.2,0),vel:new THREE.Vector3(),
   r:0.3,h:1.8,grounded:false,coyote:0,jumpBuf:0,
-  sliding:false,vaultCd:0,
+  sliding:false,vaultCd:0,wallKickCd:0,rollT:0,
   flow:0,flowStage:0,redline:false,
   rt:100,rtOn:false,
   maxH:0,dead:false,won:false,
@@ -652,6 +674,12 @@ function startSlide(){
   player.vel.x=bx*target;player.vel.z=bz*target;
   addFlow(3);
 }
+function startRoll(){
+  // ME-перекат: приземление с высоты на скорости сохраняет моментум
+  player.sliding=true;player.h=0.95;player.rollT=0.38;
+  player.vel.x*=1.04;player.vel.z*=1.04;
+  addFlow(5);
+}
 function canStand(){
   const p=player.pos;
   for(const b of solids){
@@ -724,7 +752,8 @@ function physics(dt){
   const maxS=8.2*(1+player.flow/100*0.22);
   const shift=keys.ShiftLeft||keys.ShiftRight;
   if(!player.sliding&&shift&&player.grounded&&hsp>5&&wl>0)startSlide();
-  if(player.sliding&&(!shift||Math.hypot(player.vel.x,player.vel.z)<4.5)){
+  if(player.rollT>0)player.rollT-=dt;
+  if(player.sliding&&!(player.rollT>0)&&(!shift||Math.hypot(player.vel.x,player.vel.z)<4.5)){
     if(canStand()){player.sliding=false;player.h=1.8;}
   }
   if(player.grounded){
@@ -751,25 +780,42 @@ function physics(dt){
     if(player.vel.y<-28)player.vel.y=-28;
   }
   player.jumpBuf-=dt;player.coyote-=dt;
-  if(player.jumpBuf>0&&(player.grounded||player.coyote>0)){
+  if(player.jumpBuf>0){
     if(player.wallrun){
       const wr=player.wallrun;
       const sp=Math.max(Math.hypot(player.vel.x,player.vel.z),7.5);
       player.vel.x=(wr.tx||0)*sp+wr.nx*4.2;
       player.vel.z=(wr.tz||0)*sp+wr.nz*4.2;
       player.vel.y=7.8;player.wallrun=null;look.rollT=0;addFlow(3);
-    }else{
-      player.vel.y=8.8;
-      if(player.sliding){player.sliding=false;player.h=1.8;}
+      player.grounded=false;player.coyote=0;player.jumpBuf=0;
+    }else if(player.grounded||player.coyote>0){
+      player.vel.y=8.8+clamp(Math.hypot(player.vel.x,player.vel.z)*0.10,0,1.8); // прыжок с разгона — дальше
+      if(player.sliding){player.sliding=false;player.h=1.8;player.rollT=0;addFlow(2);}
+      player.grounded=false;player.coyote=0;player.jumpBuf=0;
+    }else if(player.wallKickCd<=0){
+      // wall-kick: отскок от стены в воздухе — паркурный инструмент, не хват
+      const hvx=player.vel.x,hvz=player.vel.z,hl=Math.hypot(hvx,hvz);
+      const dirs=hl>1?[[hvx/hl,hvz/hl]]:[];
+      dirs.push([fwdX,fwdZ],[rX,rZ],[-rX,-rZ]);
+      for(const d of dirs){
+        const hit=findWall(d[0],d[1]);
+        if(hit){
+          player.vel.x=hit.nx*5.2;player.vel.z=hit.nz*5.2;player.vel.y=8.4;
+          player.wallKickCd=0.25;player.jumpBuf=0;addFlow(4);
+          player.grounded=false;
+          break;
+        }
+      }
     }
-    player.grounded=false;player.coyote=0;player.jumpBuf=0;
   }
   player.grounded=false;
   player.pos.x+=player.vel.x*dt;collideAxis(0);
   player.pos.z+=player.vel.z*dt;collideAxis(2);
+  const vyBefore=player.vel.y;
   player.pos.y+=player.vel.y*dt;collideAxis(1);
+  if(player.grounded&&vyBefore<-11&&!player.sliding&&Math.hypot(player.vel.x,player.vel.z)>2.5)startRoll();
   if(player.grounded)player.coyote=0.12;
-  player.vaultCd-=dt;
+  player.vaultCd-=dt;player.wallKickCd-=dt;
   if(player.grounded&&!player.sliding&&wl>0&&player.vaultCd<=0)tryVault(wx,wz,hsp);
   flowTick(dt,hsp);
   player.maxH=Math.max(player.maxH,player.pos.y);
