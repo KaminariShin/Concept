@@ -107,7 +107,7 @@ function genCity(seed){
   for(let t=0;t<TIERS;t++){
     if(rng()<0.45)dir=(dir+(rng()<0.5?1:3))%4;
     const [dx,dz]=D[dir];
-    const gap=6+rng()*3;
+    const gap=t===0?3.5:6+rng()*3;
     const tw=8+rng()*4,th=8.5+rng()*3.5;
     const cx=prevC.x+dx*(prevHalf+gap+tw/2);
     const cz=prevC.z+dz*(prevHalf+gap+tw/2);
@@ -120,9 +120,10 @@ function genCity(seed){
     const beamY=prevTop+0.4;
     const blen=Math.hypot(bx-ax,bz-az);
     const bmx=(ax+bx)/2,bmz=(az+bz)/2;
-    const bsx=dx!==0?blen:0.55,bsz=dz!==0?blen:0.55;
+    const bsx=dx!==0?blen:(t===0?0.9:0.55),bsz=dz!==0?blen:(t===0?0.9:0.55);
     addSolid(bmx,beamY,bmz,bsx,0.35,bsz,'orange',{grab:true});box(orange,bmx,beamY,bmz,bsx,0.35,bsz);
-    if(rng()<0.8){const m=0.3+rng()*0.4;spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
+    if(t===0){for(const m of [0.3,0.5,0.7])spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
+    else if(rng()<0.8){const m=0.3+rng()*0.4;spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
     // лестница уступов по фасадам
     let ly=beamY+2.1;
     let side=(dir+2)%4;
@@ -134,7 +135,7 @@ function genCity(seed){
       if(nx!==0){lx=fx;lz=cz+off;sx=0.45;sz=3.4;}else{lx=cx+off;lz=fz;sx=3.4;sz=0.45;}
       addSolid(lx,ly,lz,sx,0.3,sz,'orange',{grab:true});box(orange,lx,ly,lz,sx,0.3,sz);
       if(rng()<0.5)spawnShard(lx+nx*0.6,ly+0.75,lz+nz*0.6);
-      ly+=2.0+rng()*0.45;
+      ly+=1.7+rng()*0.4;
       side=(side+(rng()<0.5?1:3))%4;
     }
     // труба-шорткат
@@ -309,7 +310,7 @@ function begin(){
   started=true;paused=false;runStartTime=performance.now();
   try{window.focus();}catch(e){}
   tryLock();hideOverlays();
-  toast('ДЕРЖИ ЛКМ У ОРАНЖЕВОГО ЗАЦЕПА','повисни, жми W чтобы залезть · Space — динамо');
+  toast('БЕГИ ВПЕРЁД К ОРАНЖЕВОЙ БАЛКЕ','хватать можно ЛЮБУЮ грань: ЛКМ/ПКМ · в подвисе W — залезть, Space — динамо');
 }
 function resume(){paused=false;hideOverlays();if(lockMode)tryLock();}
 function togglePause(){if(paused)resume();else{paused=true;showPause();}}
@@ -429,7 +430,7 @@ function clampInset(v,lo,hi,i){const a=lo+i,c=hi-i;return a>c?(lo+hi)/2:clamp(v,
 function findGrab(px,py,pz){
   let best=null,bd=1e9;
   for(const b of solids){
-    if(!b.grab)continue;
+    if(b.maxy<1.0)continue; // пол/земля не хватается — всё остальное как в WK
     if(player.grounded&&b.maxy<player.pos.y+1.15)continue;
     if(px>b.minx-0.5&&px<b.maxx+0.5&&py>b.miny-0.5&&py<b.maxy+0.5&&pz>b.minz-0.5&&pz<b.maxz+0.5){
       const d=Math.abs(px-(b.minx+b.maxx)/2)+Math.abs(py-(b.miny+b.maxy)/2)+Math.abs(pz-(b.minz+b.maxz)/2);
@@ -445,9 +446,9 @@ function tryGrab(){
   for(let i=0;i<2;i++){
     const h=hands[i];
     if(!h.want||h.grip||h.lock>0)continue;
-    const px=player.pos.x+fwdX*0.58+rX*h.side*0.2;
+    const px=player.pos.x+fwdX*0.65+rX*h.side*0.2;
     const py=player.pos.y+1.25; // точка кисти: грудь, чуть ниже глаз
-    const pz=player.pos.z+fwdZ*0.58+rZ*h.side*0.2;
+    const pz=player.pos.z+fwdZ*0.65+rZ*h.side*0.2;
     const c=findGrab(px,py,pz);
     if(c){
       if(!player.hang)engageHang(c,px,py,pz);
@@ -486,12 +487,15 @@ function engageHang(c,px,py,pz){
   player.grounded=false;player.wallrun=null;player.sliding=false;player.h=1.8;
   flags.mantle=false;
   addFlow(1);
-  if(!tut.hang){tut.hang=true;toast('W — ЗАЛЕЗТЬ НА УСТУП','Space — динамо · A/D — смещение · S — отпустить');}
+  if(!tut.hang){tut.hang=true;toast('W — ЗАЛЕЗТЬ (СТЕНА ТОЖЕ ДЕРЖИТ)','Space — динамо · A/D — смещение · S — отпустить');}
 }
 function detachHandsOnly(){for(const h of hands)h.grip=false;}
-function detachHang(){
+function detachHang(voluntary){
   const hg=player.hang;if(!hg)return;
   detachHandsOnly();
+  // добровольный сброс (S): блокируем мгновенный повторный хват зажатой кнопкой,
+  // иначе tryGrab в следующем подшаге схватится снова — S не будет отпускать
+  if(voluntary)for(const h of hands)h.lock=Math.max(h.lock,0.4);
   player.hang=null;
   player.vel.set(hg.nx*0.5,-1.2,hg.nz*0.5);
 }
@@ -502,53 +506,55 @@ function startMantle(){
   to.z=clampInset(hg.H.z,b.minz,b.maxz,0.42);
   to.y=b.maxy+0.02;
   const both=hands[0].grip&&hands[1].grip;
-  player.mantling={from:player.pos.clone(),to,t:0,dur:both?0.24:0.34};
+  player.mantling={from:player.pos.clone(),to,t:0,dur:both?0.16:0.24};
   detachHandsOnly();
   player.hang=null;
 }
 function hangUpdate(dt){
   const hg=player.hang,b=hg.box;
+  const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+  const v=(keys.KeyW?1:0)-(keys.KeyS?1:0);
+  const inp=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  const moving=hg.mode==='pipe'?v!==0:inp!==0;
+  const climb=2.6*(hands[0].grip&&hands[1].grip?1:0.65); // две руки = быстрый темп
   let grips=0;
   for(const h of hands){
     if(h.grip){
       grips++;
-      const rate=hg.mode==='pipe'?1.35:0.85;
-      h.st-=rate*dt*(player.redline?0.8:1);
+      // WK: движение жжёт стамину, статичный вис почти бесплатен — можно передохнуть
+      h.st-=(moving?1.5:0.25)*dt*(player.redline?0.8:1);
       if(h.st<=0){h.st=0;h.grip=false;h.lock=1.1;}
     }
   }
   if(grips===0){detachHang();return;}
-  if(hg.mode==='pipe'&&hg.H.y>=hg.topY-0.85){
+  if(hg.mode==='pipe'&&hg.H.y>=hg.topY-1.1){
     hg.mode='ledge';hg.H.y=hg.topY;
     player.pos.y=hg.topY-1.5;
   }
-  const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
   if(hg.mode==='pipe'){
-    flags.drop=false;
-    const v=(keys.KeyW?1:0)-(keys.KeyS?1:0);
+    if(flags.drop){flags.drop=false;detachHang(true);return;}
     if(v!==0){
-      hg.H.y=clamp(hg.H.y+v*1.1*dt,b.miny+0.25,b.maxy-0.05);
-      addFlow(1.5*dt);
+      hg.H.y=clamp(hg.H.y+v*climb*dt,b.miny+0.25,b.maxy-0.05);
+      addFlow(3*dt);
     }
   }else{
-    const inp=(keys.KeyD?1:0)-(keys.KeyA?1:0);
     if(inp!==0){
       const sA=hg.tAxis==='x'?(Math.sign(rX)||1):(Math.sign(rZ)||1);
-      const delta=inp*sA*1.5*dt;
+      const delta=inp*sA*climb*dt;
       if(hg.tAxis==='x')hg.H.x=clampInset(hg.H.x+delta,b.minx,b.maxx,0.15);
       else hg.H.z=clampInset(hg.H.z+delta,b.minz,b.maxz,0.15);
-      addFlow(1.5*dt);
+      addFlow(3*dt);
     }
     if(flags.mantle){flags.mantle=false;startMantle();return;}
-    if(flags.drop){flags.drop=false;detachHang();return;}
+    if(flags.drop){flags.drop=false;detachHang(true);return;}
   }
   if(player.jumpBuf>0){
     player.jumpBuf=0;
     const n={x:hg.nx,z:hg.nz};
     detachHandsOnly();
     player.hang=null;
-    player.vel.set(n.x*2.2,10.5,n.z*2.2);
-    addFlow(6);
+    player.vel.set(n.x*2.6,11.5,n.z*2.6);
+    addFlow(7);
     return;
   }
   if(hg.mode==='pipe'){
@@ -659,7 +665,7 @@ function physics(dt){
     player.pos.lerpVectors(m.from,m.to,k);
     if(m.t>=m.dur){
       player.pos.copy(m.to);player.vel.set(0,0,0);
-      player.grounded=true;player.mantling=null;addFlow(4);
+      player.grounded=true;player.mantling=null;addFlow(5);
     }
     return;
   }
@@ -872,7 +878,7 @@ function frame(viaTick){
       else{
         idleT+=dt;
         if(idleT>6&&!idleHinted){idleHinted=true;
-          toast('WASD — БЕГ · ЛКМ/ПКМ У ОРАНЖЕВОГО — ХВАТ','Space — прыжок/динамо · Shift — подкат · Q — Reaction Time');}
+          toast('WASD — БЕГ · ЛКМ/ПКМ — ХВАТ ЗА ЛЮБУЮ ГРАНЬ','Space — прыжок/динамо · Shift — подкат · Q — Reaction Time');}
       }
       // Reaction Time (Q): замедление времени (§10)
       const wantRT=(keys.KeyQ||false)&&player.rt>1;
@@ -898,7 +904,7 @@ function frame(viaTick){
 
 /* ---------- boot ---------- */
 // отладочный доступ (тесты/консоль браузера); solids пересоздаётся при генерации — геттер
-if(typeof window!=='undefined')window.__rl={p:player,hands,look,flags,k:keys,get solids(){return solids;}};
+if(typeof window!=='undefined')window.__rl={p:player,hands,look,flags,k:keys,flood,get solids(){return solids;}};
 startRun((Math.random()*1e9)|0);
 requestAnimationFrame(()=>frame(0));
 // если игрок кликнул по меню до загрузки модуля — не теряем клик
