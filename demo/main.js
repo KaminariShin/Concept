@@ -52,6 +52,7 @@ const sun=new THREE.DirectionalLight(0xffffff,0.85);sun.position.set(60,120,40);
 const unitBox=new THREE.BoxGeometry(1,1,1);
 const octaGeo=new THREE.OctahedronGeometry(0.3);
 const grayMat=new THREE.MeshLambertMaterial({color:0xcfd4d9});
+const greenMat=new THREE.MeshLambertMaterial({color:PAL.green,emissive:PAL.green,emissiveIntensity:0.35});
 const orangeMat=new THREE.MeshLambertMaterial({color:PAL.orange,emissive:PAL.orange,emissiveIntensity:0.22});
 const yellowMat=new THREE.MeshLambertMaterial({color:PAL.yellow,emissive:PAL.yellow,emissiveIntensity:0.5});
 const purpleMat=new THREE.MeshLambertMaterial({color:PAL.purple,emissive:PAL.purple,emissiveIntensity:0.8});
