@@ -223,7 +223,9 @@ buildHands();
 /* ---------- input ---------- */
 const keys={};
 const flags={mantle:false,drop:false};
+let lastKey='',mouseMoves=0;
 addEventListener('keydown',e=>{
+  lastKey=e.code;
   if(['Space','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyR','ShiftLeft','ShiftRight'].includes(e.code))e.preventDefault();
   if(e.repeat)return;
   keys[e.code]=true;
@@ -247,6 +249,7 @@ addEventListener('mouseup',e=>{
   if(e.button===2)hands[1].want=false;
 });
 addEventListener('mousemove',e=>{
+  mouseMoves++;
   if(!started||paused||player.dead)return;
   const locked=document.pointerLockElement===canvas;
   if(!locked&&lockMode)return;
@@ -273,6 +276,9 @@ function lockFail(){
   toast('РЕЖИМ БЕЗ ЗАХВАТА КУРСОРА','камера следует за мышью — играй как есть');
 }
 document.addEventListener('pointerlockerror',lockFail);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&started&&!paused&&!player.dead&&!player.won){paused=true;showPause();}
+});
 addEventListener('blur',()=>{
   // фокус ушёл из окна/iframe — ставим на паузу, иначе Наводнение съест игрока незаметно
   if(started&&!paused&&!player.dead&&!player.won){paused=true;showPause();}
@@ -297,6 +303,7 @@ el('death').addEventListener('click',()=>restart());
 el('win').addEventListener('click',()=>restart());
 function begin(){
   started=true;paused=false;runStartTime=performance.now();
+  try{window.focus();}catch(e){}
   tryLock();hideOverlays();
   toast('ДЕРЖИ ЛКМ У ОРАНЖЕВОГО ЗАЦЕПА','повисни, жми W чтобы залезть · Space — динамо');
 }
@@ -809,17 +816,45 @@ function visualFrame(dt,now){
   el('vig').style.boxShadow=`inset 0 0 140px ${40+60*prox}px rgba(255,45,45,${0.12+0.5*prox+(player.dead?0.55:0)})`;
   el('edge').style.boxShadow=player.redline?'inset 0 0 120px 24px rgba(255,122,28,.4)':'inset 0 0 120px 20px rgba(255,122,28,0)';
   if(toastT>0){toastT-=dt;if(toastT<=0)el('toast').style.opacity=0;}
+  // диагностическая строка (помогает удалённо находить проблемы окружения)
+  frames++;diagT+=dt;
+  if(diagT>=0.25){
+    const fps=Math.round(frames/diagT);frames=0;diagT=0;
+    const st=!started?'меню':player.dead?'смерть':player.won?'финиш':paused?'пауза':'бег';
+    const lockS=lockMode?(document.pointerLockElement===canvas?'захват':'запрос'):'мышь';
+    const foc=(typeof document.hasFocus==='function')?(document.hasFocus()?'✓':'✗'):'?';
+    el('diag').textContent=`fps ${fps} · ${st} · ${lockS} · клавиша ${lastKey||'-'} · mousemove ${mouseMoves} · фокус ${foc}${document.hidden?' · СКРЫТ':''}${frame._errShown?' · ОШИБКА!':''}`;
+  }
 }
+
+/* Драйвер кадра: RAF + страховка на случай троттлинга requestAnimationFrame
+   (встречается в iframe-превью и фоновых табах). Таймер в Worker не троттлится,
+   при его недоступности — setInterval. Страховка вступает в дело, только если
+   RAF молчит дольше 250 мс. */
+function tick(){
+  if(performance.now()-lastRaf>250){
+    if(started&&!paused&&!player.dead&&!player.won&&lockMode&&
+       document.pointerLockElement!==canvas&&performance.now()-lockRequestedAt>1600)lockFail();
+    frame(1);
+  }
+}
+try{
+  if(typeof Worker==='undefined')throw 0;
+  const tickWorker=new Worker(URL.createObjectURL(
+    new Blob(['setInterval(function(){postMessage(0)},33);'],{type:'text/javascript'})));
+  tickWorker.onmessage=()=>tick();
+}catch(e){ setInterval(tick,33); }
 
 /* ---------- main loop ---------- */
 let last=performance.now(),idleT=0,idleHinted=false;
-function frame(now){
-  requestAnimationFrame(frame);
+let lastRaf=performance.now(),frames=0,diagT=0;
+function frame(viaTick){
+  requestAnimationFrame(()=>frame(0));
+  const now=performance.now(); // единый таймлайн для RAF-вызова и вызова из таймера-страховки
+  if(now-last<8)return; // защита от двойного шага (RAF + таймер-страховка)
+  if(!viaTick)lastRaf=now; // lastRaf — только для детекта сталла RAF: тик таймера его не освежает
   const dt=Math.min(0.05,(now-last)/1000);last=now;
   try{
-    // тихий отказ pointer lock: если 1.6 с ни успеха, ни ошибки — включаем fallback-режим
-    if(started&&!paused&&!player.dead&&!player.won&&lockMode&&
-       document.pointerLockElement!==canvas&&performance.now()-lockRequestedAt>1600)lockFail();
     const playing=started&&!paused&&!player.dead&&!player.won;
     if(playing){
       const inputAlive=keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD||keys.Space||
@@ -854,4 +889,4 @@ function frame(now){
 
 /* ---------- boot ---------- */
 startRun((Math.random()*1e9)|0);
-requestAnimationFrame(frame);
+requestAnimationFrame(()=>frame(0));
