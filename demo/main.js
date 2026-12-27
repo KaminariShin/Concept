@@ -193,7 +193,7 @@ const hands=[
   {st:10,grip:false,want:false,lock:0,side:-1,group:null,mat:null,gripK:0},
   {st:10,grip:false,want:false,lock:0,side:1,group:null,mat:null,gripK:0},
 ];
-const flood={y:-6,pause:2.5};
+const flood={y:-6,pause:3.5};
 let tier=0,started=false,paused=false,lockMode=true,everLocked=false;
 let runMarks=0,runStartTime=0,toastT=0;
 const tut={hang:false};
@@ -237,6 +237,8 @@ addEventListener('keyup',e=>{keys[e.code]=false;});
 addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('mousedown',e=>{
   if(!started||paused||player.dead||player.won)return;
+  // клик по игре без захвата = новая попытка захвата (пользовательский жест)
+  if(lockMode&&document.pointerLockElement!==canvas){tryLock();return;}
   if(e.button===0)hands[0].want=true;
   if(e.button===2)hands[1].want=true;
 });
@@ -257,7 +259,9 @@ addEventListener('resize',()=>{
 });
 
 /* ---------- pointer lock ---------- */
+let lockRequestedAt=0;
 function tryLock(){
+  lockRequestedAt=performance.now();
   try{
     const p=canvas.requestPointerLock&&canvas.requestPointerLock();
     if(p&&p.catch)p.catch(()=>lockFail());
@@ -269,6 +273,10 @@ function lockFail(){
   toast('РЕЖИМ БЕЗ ЗАХВАТА КУРСОРА','камера следует за мышью — играй как есть');
 }
 document.addEventListener('pointerlockerror',lockFail);
+addEventListener('blur',()=>{
+  // фокус ушёл из окна/iframe — ставим на паузу, иначе Наводнение съест игрока незаметно
+  if(started&&!paused&&!player.dead&&!player.won){paused=true;showPause();}
+});
 document.addEventListener('pointerlockchange',()=>{
   const locked=document.pointerLockElement===canvas;
   if(locked){everLocked=true;paused=false;hideOverlays();}
@@ -333,8 +341,9 @@ function startRun(seed){
   player.rt=100;player.rtOn=false;
   player.maxH=0;player.dead=false;player.won=false;
   player.hang=null;player.mantling=null;player.wallrun=null;
+  idleT=0;idleHinted=false;frame._errShown=false;
   hands.forEach(h=>{h.st=10;h.grip=false;h.want=false;h.lock=0;});
-  flood.y=-6;flood.pause=2.5;
+  flood.y=-6;flood.pause=3.5;
   tier=0;applyDistrict(0,true);
   look.yaw=spawnYaw;look.pitch=0;look.roll=0;look.bob=0;
   el('seed').textContent=`СИД #${String(seed%100000).padStart(5,'0')} · ЗАБЕГ №${meta.runs+1}`;
@@ -712,7 +721,7 @@ function physics(dt){
 /* ---------- per-frame sim (Наводнение, чекпойнты, метки, районы) ---------- */
 function frameSim(sdt,now){
   if(flood.pause>0)flood.pause-=sdt;
-  else flood.y+=(1.0+tier*0.05+(flood.y<player.pos.y-42?2.2:0))*sdt;
+  else flood.y+=(0.85+tier*0.05+(flood.y<player.pos.y-42?2.2:0))*sdt;
   if(player.pos.y+0.25<flood.y)die();
   const nt=clamp(Math.floor(Math.max(0,player.pos.y)/10),0,DISTRICTS.length-1);
   if(nt!==tier){
@@ -725,7 +734,7 @@ function frameSim(sdt,now){
       pd.active=true;
       pd.mesh.material.emissiveIntensity=1.5;
       pd.mesh.material.color.setHex(0x7dffc0);
-      flood.y=Math.min(flood.y,pd.y-5);flood.pause=4;
+      flood.y=Math.min(flood.y,pd.y-5);flood.pause=5;
       addFlow(6);
       toast('ЧЕКПОЙНТ','наводнение отброшено вниз');
     }
@@ -803,28 +812,44 @@ function visualFrame(dt,now){
 }
 
 /* ---------- main loop ---------- */
-let last=performance.now();
+let last=performance.now(),idleT=0,idleHinted=false;
 function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min(0.05,(now-last)/1000);last=now;
-  const playing=started&&!paused&&!player.dead&&!player.won;
-  if(playing){
-    // Reaction Time (Q): замедление времени (§10)
-    const wantRT=(keys.KeyQ||false)&&player.rt>1;
-    if(wantRT&&!player.rtOn)player.rtOn=true;
-    if(player.rtOn){
-      player.rt-=42*dt;
-      if(player.rt<=0||!keys.KeyQ){player.rtOn=false;player.rt=Math.max(0,player.rt);}
-    }else player.rt=Math.min(100,player.rt+16*dt);
-    const ts=player.rtOn?0.35:1;
-    const sdt=dt*ts;
-    const sub=3,h=sdt/sub;
-    for(let i=0;i<sub;i++)physics(h);
-    frameSim(sdt,now);
+  try{
+    // тихий отказ pointer lock: если 1.6 с ни успеха, ни ошибки — включаем fallback-режим
+    if(started&&!paused&&!player.dead&&!player.won&&lockMode&&
+       document.pointerLockElement!==canvas&&performance.now()-lockRequestedAt>1600)lockFail();
+    const playing=started&&!paused&&!player.dead&&!player.won;
+    if(playing){
+      const inputAlive=keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD||keys.Space||
+        hands[0].want||hands[1].want||player.hang||player.mantling;
+      if(inputAlive)idleT=0;
+      else{
+        idleT+=dt;
+        if(idleT>6&&!idleHinted){idleHinted=true;
+          toast('WASD — БЕГ · ЛКМ/ПКМ У ОРАНЖЕВОГО — ХВАТ','Space — прыжок/динамо · Shift — подкат · Q — Reaction Time');}
+      }
+      // Reaction Time (Q): замедление времени (§10)
+      const wantRT=(keys.KeyQ||false)&&player.rt>1;
+      if(wantRT&&!player.rtOn)player.rtOn=true;
+      if(player.rtOn){
+        player.rt-=42*dt;
+        if(player.rt<=0||!keys.KeyQ){player.rtOn=false;player.rt=Math.max(0,player.rt);}
+      }else player.rt=Math.min(100,player.rt+16*dt);
+      const ts=player.rtOn?0.35:1;
+      const sdt=dt*ts;
+      const sub=3,h=sdt/sub;
+      for(let i=0;i<sub;i++)physics(h);
+      frameSim(sdt,now);
+    }
+    if(player.dead&&!player.won)player.pos.y-=0.8*dt;
+    visualFrame(dt,now);
+    renderer.render(scene,camera);
+  }catch(err){
+    if(!frame._errShown){frame._errShown=true;console.error(err);
+      toast('ОШИБКА ВЫПОЛНЕНИЯ: '+err.message,'скопируй из консоли и пришли мне — починю');}
   }
-  if(player.dead&&!player.won)player.pos.y-=0.8*dt;
-  visualFrame(dt,now);
-  renderer.render(scene,camera);
 }
 
 /* ---------- boot ---------- */
