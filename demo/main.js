@@ -272,7 +272,7 @@ function genCity(seed){
 const player={
   pos:new THREE.Vector3(0,0.2,0),vel:new THREE.Vector3(),
   r:0.3,h:1.8,grounded:false,coyote:0,jumpBuf:0,
-  sliding:false,vaultCd:0,wallKickCd:0,rollT:0,
+  sliding:false,slideBoostReady:true,vaultCd:0,wallKickCd:0,rollT:0,
   flow:0,flowStage:0,redline:false,
   rt:100,rtOn:false,
   maxH:0,dead:false,won:false,
@@ -287,9 +287,16 @@ let floodDistNow=14;
 let tier=0,started=false,paused=false,lockMode=true,everLocked=false;
 let runMarks=0,runStartTime=0,toastT=0;
 const tut={hang:false};
-const meta={marks:0,runs:0,best:0};
+const meta={marks:0,runs:0,best:0,bestTimes:{}};
 try{Object.assign(meta,JSON.parse(localStorage.getItem('redline_meta')||'{}'));}catch(e){}
+if(!meta.bestTimes||typeof meta.bestTimes!=='object')meta.bestTimes={};
 function saveMeta(){try{localStorage.setItem('redline_meta',JSON.stringify(meta));}catch(e){}}
+/* VHOLUME: таймер забега, рекорды по сидам и призрак лучшего прохождения */
+let runTime=0,currentSeed=0,ghostData=null,ghostRec=[],ghostSplits=[],ghostRecT=0,ghostIdx=0;
+function fmtTime(t){const m=Math.floor(t/60),sv=t-m*60;return m+':'+sv.toFixed(1).padStart(4,'0');}
+const ghostMesh=new THREE.Mesh(new THREE.CapsuleGeometry(0.35,1.1,4,10),
+  new THREE.MeshLambertMaterial({color:0xa44bff,transparent:true,opacity:0.45,emissive:0xa44bff,emissiveIntensity:0.6}));
+ghostMesh.visible=false;scene.add(ghostMesh);
 
 const look={yaw:0,pitch:0,roll:0,bob:0};
 const _v=new THREE.Vector3();
@@ -364,6 +371,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyW')flags.mantle=true;
   if(e.code==='KeyS')flags.drop=true;
   if(e.code==='KeyR')restart();
+  if(e.code==='KeyT')restartSame();
   if(e.code==='Escape'&&!lockMode&&started&&!player.dead&&!player.won)togglePause();
 });
 addEventListener('keyup',e=>{keys[e.code]=false;});
@@ -445,6 +453,12 @@ function begin(){
 }
 function resume(){paused=false;hideOverlays();if(lockMode)tryLock();}
 function togglePause(){if(paused)resume();else{paused=true;showPause();}}
+function restartSame(){
+  if(started&&!player.dead&&!player.won){meta.runs++;meta.marks+=runMarks;saveMeta();}
+  startRun(currentSeed);
+  if(!started){el('start').classList.remove('hidden');return;}
+  if(lockMode&&document.pointerLockElement!==canvas)tryLock();
+}
 function restart(){
   if(started&&!player.dead&&!player.won){meta.runs++;meta.marks+=runMarks;saveMeta();}
   startRun((Math.random()*1e9)|0);
@@ -452,10 +466,10 @@ function restart(){
   if(lockMode&&document.pointerLockElement!==canvas)tryLock();
 }
 function statsHTML(){
-  const t=Math.max(0,Math.round((performance.now()-runStartTime)/1000));
+  const t=runTime;
   return `высота: <b>${Math.round(player.maxH)} м</b> · район: <b>${tier+1}/${TIERS}</b><br>`+
     `метки за забег: <b style="color:var(--yellow)">+${runMarks}</b> · всего: <b style="color:var(--purple)">◆ ${meta.marks}</b><br>`+
-    `время: <b>${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}</b> · забегов: <b>${meta.runs}</b> · рекорд высоты: <b>${meta.best} м</b>`;
+    `время: <b>${fmtTime(t)}</b> · рекорд сида: <b>${meta.bestTimes[currentSeed]?fmtTime(meta.bestTimes[currentSeed]):'—'}</b> · забегов: <b>${meta.runs}</b> · рекорд высоты: <b>${meta.best} м</b>`;
 }
 function die(){
   if(player.dead)return;
@@ -469,6 +483,14 @@ function die(){
 function winRun(){
   if(player.won)return;
   player.won=true;
+  { // призрак рекорда этого сида (VHOLUME)
+    const prev=meta.bestTimes[currentSeed];
+    if(!prev||runTime<prev){
+      meta.bestTimes[currentSeed]=+runTime.toFixed(2);
+      try{localStorage.setItem('redline_ghost_'+currentSeed,JSON.stringify({seed:currentSeed,time:+runTime.toFixed(2),points:ghostRec,splits:ghostSplits}));}catch(e){}
+    }
+    saveMeta();
+  }
   hands.forEach(h=>{h.grip=false;h.want=false;});
   meta.runs++;meta.marks+=runMarks;meta.best=Math.max(meta.best,Math.round(player.maxH));saveMeta();
   el('winStats').innerHTML=statsHTML();
@@ -477,6 +499,8 @@ function winRun(){
 }
 function startRun(seed){
   genCity(seed);
+  currentSeed=seed;runTime=0;ghostRec=[];ghostSplits=[];ghostRecT=0;ghostIdx=0;ghostData=null;
+  try{const g=JSON.parse(localStorage.getItem('redline_ghost_'+seed)||'null');if(g&&g.points&&g.points.length)ghostData=g;}catch(e){}
   runMarks=0;
   player.pos.set(0,0.2,0);player.vel.set(0,0,0);
   player.h=1.8;player.sliding=false;player.grounded=true;player.coyote=0;player.jumpBuf=0;player.vaultCd=0;
@@ -496,7 +520,7 @@ function startRun(seed){
   }
   tier=0;applyDistrict(0,true);
   look.yaw=spawnYaw;look.pitch=0;look.roll=0;look.bob=0;
-  el('seed').textContent=`СИД #${String(seed%100000).padStart(5,'0')} · ЗАБЕГ №${meta.runs+1}`;
+  el('seed').textContent=`СИД #${String(seed%100000).padStart(5,'0')} · ЗАБЕГ №${meta.runs+1}${ghostData?' · ◎ ПРИЗРАК '+fmtTime(ghostData.time):''}`;
   // при загрузке (старт ещё не начат) меню должно ОСТАТЬСЯ видимым;
   // скрываем оверлеи только при рестарте внутри игры
   if(started)hideOverlays();else el('start').classList.remove('hidden');
@@ -861,14 +885,15 @@ function startSlide(){
   player.sliding=true;player.h=0.95;
   const hs=Math.hypot(player.vel.x,player.vel.z)||1;
   const bx=player.vel.x/hs,bz=player.vel.z/hs;
-  const target=Math.min(13,hs+3.4);
+  const target=Math.min(20*(1+player.flow/100*0.15),hs+3.4);
+  player.slideBoostReady=true;
   player.vel.x=bx*target;player.vel.z=bz*target;
   addFlow(3);
 }
 function startRoll(){
   shake=Math.min(1,shake+0.35);noiseHit(0.25,0.12);
   // ME-перекат: приземление с высоты на скорости сохраняет моментум
-  player.sliding=true;player.h=0.95;player.rollT=0.38;
+  player.sliding=true;player.h=0.95;player.rollT=0.38;player.slideBoostReady=true;
   player.vel.x*=1.04;player.vel.z*=1.04;
   addFlow(5);
 }
@@ -943,7 +968,7 @@ function physics(dt){
   if(keys.KeyA){wx-=rX;wz-=rZ;}
   const wl=Math.hypot(wx,wz);if(wl>0){wx/=wl;wz/=wl;}
   const hsp=Math.hypot(player.vel.x,player.vel.z);
-  const maxS=8.2*(1+player.flow/100*0.22);
+  const maxS=9.5*(1+player.flow/100*0.22);
   const shift=keys.ShiftLeft||keys.ShiftRight;
   if(!player.sliding&&shift&&player.grounded&&hsp>5&&wl>0)startSlide();
   if(player.rollT>0)player.rollT-=dt;
@@ -952,7 +977,11 @@ function physics(dt){
   }
   if(player.grounded){
     if(player.sliding){
-      const f=Math.max(0,1-1.5*dt);player.vel.x*=f;player.vel.z*=f;
+      // VHOLUME: подкат хранит и наращивает скорость, а не гасит её
+      player.vel.x+=wx*26*dt;player.vel.z+=wz*26*dt;
+      const f=Math.max(0,1-0.45*dt);player.vel.x*=f;player.vel.z*=f;
+      const hs3=Math.hypot(player.vel.x,player.vel.z),cap3=20*(1+player.flow/100*0.15);
+      if(hs3>cap3){player.vel.x*=cap3/hs3;player.vel.z*=cap3/hs3;}
     }else if(wl>0){
       player.vel.x+=wx*46*dt;player.vel.z+=wz*46*dt;
       const hs2=Math.hypot(player.vel.x,player.vel.z);
@@ -961,10 +990,17 @@ function physics(dt){
       const f=Math.max(0,1-10*dt);player.vel.x*=f;player.vel.z*=f;
     }
   }else if(wl>0){
-    player.vel.x+=wx*14*dt;player.vel.z+=wz*14*dt;
-    const hs2=Math.hypot(player.vel.x,player.vel.z);
-    const cap=Math.max(maxS,hs2);
-    if(hs2>cap){player.vel.x*=cap/hs2;player.vel.z*=cap/hs2;}
+    // VHOLUME/Quake: воздух не создаёт скорость — докручивает проекцию на wishDir до нормы,
+    // а на скорости поворачивает вектор к wishDir с сохранением модуля (руление)
+    const cur=player.vel.x*wx+player.vel.z*wz;
+    if(cur<maxS){
+      const add=Math.min(maxS-cur,20*dt);
+      player.vel.x+=wx*add;player.vel.z+=wz*add;
+    }else{
+      const hsA=Math.hypot(player.vel.x,player.vel.z),kk=Math.min(1,2.4*dt);
+      player.vel.x+=(wx*hsA-player.vel.x)*kk;
+      player.vel.z+=(wz*hsA-player.vel.z)*kk;
+    }
   }
   if(player.climb){
     // vel.y ведёт updateClimb — гравитацию не применяем
@@ -979,19 +1015,31 @@ function physics(dt){
   if(player.jumpBuf>0){
     if(player.climb){
       const cl=player.climb;
-      player.vel.x=cl.nx*4.5;player.vel.z=cl.nz*4.5;player.vel.y=9.2;
+      const cd=player.vel.x*cl.nx+player.vel.z*cl.nz;
+      player.vel.x=(player.vel.x-cl.nx*cd)+cl.nx*4.5;
+      player.vel.z=(player.vel.z-cl.nz*cd)+cl.nz*4.5;
+      player.vel.y=9.2;
       player.climb=null;look.rollT=0;addFlow(4);shake=Math.min(1,shake+0.3);noiseHit(0.3,0.06);
       player.grounded=false;player.coyote=0;player.jumpBuf=0;
     }else if(player.wallrun){
       const wr=player.wallrun;
-      const sp=Math.max(Math.hypot(player.vel.x,player.vel.z),7.5);
+      const sp=Math.min(22,Math.max(Math.hypot(player.vel.x,player.vel.z),7.5)+1.8);
       player.vel.x=(wr.tx||0)*sp+wr.nx*4.2;
       player.vel.z=(wr.tz||0)*sp+wr.nz*4.2;
       player.vel.y=7.8;player.wallrun=null;look.rollT=0;addFlow(3);
       player.grounded=false;player.coyote=0;player.jumpBuf=0;
     }else if(player.grounded||player.coyote>0){
       player.vel.y=8.8+clamp(Math.hypot(player.vel.x,player.vel.z)*0.10,0,1.8); // прыжок с разгона — дальше
-      if(player.sliding){player.sliding=false;player.h=1.8;player.rollT=0;addFlow(2);}
+      if(player.sliding){
+        const shs=Math.hypot(player.vel.x,player.vel.z);
+        if(shs>0.5){
+          const ns=Math.min(22,shs+(player.slideBoostReady?1.7:0.7));
+          player.vel.x*=ns/shs;player.vel.z*=ns/shs;
+        }
+        player.slideBoostReady=false;
+        if(!shift){player.sliding=false;player.h=1.8;player.rollT=0;}
+        addFlow(2);
+      }
       player.grounded=false;player.coyote=0;player.jumpBuf=0;
     }else if(player.wallKickCd<=0){
       // wall-kick: отскок от стены в воздухе — паркурный инструмент, не хват
@@ -1001,7 +1049,10 @@ function physics(dt){
       for(const d of dirs){
         const hit=findWall(d[0],d[1]);
         if(hit){
-          player.vel.x=hit.nx*5.2;player.vel.z=hit.nz*5.2;player.vel.y=8.4;
+          const dn=hvx*hit.nx+hvz*hit.nz;
+          let kx=(hvx-hit.nx*dn)*1.08+hit.nx*5.2,kz=(hvz-hit.nz*dn)*1.08+hit.nz*5.2;
+          const kh=Math.hypot(kx,kz);if(kh>22){kx*=22/kh;kz*=22/kh;}
+          player.vel.x=kx;player.vel.z=kz;player.vel.y=8.6;
           player.wallKickCd=0.25;player.jumpBuf=0;addFlow(4);shake=Math.min(1,shake+0.3);thud(0.2,150,0.12);
           player.grounded=false;
           break;
@@ -1014,8 +1065,10 @@ function physics(dt){
   player.pos.z+=player.vel.z*dt;collideAxis(2);
   const vyBefore=player.vel.y;
   player.pos.y+=player.vel.y*dt;collideAxis(1);
-  if(player.grounded&&vyBefore<-11&&!player.sliding&&Math.hypot(player.vel.x,player.vel.z)>2.5)startRoll();
+  if(player.grounded&&shift&&!player.sliding&&Math.hypot(player.vel.x,player.vel.z)>4)startSlide();
+  else if(player.grounded&&vyBefore<-11&&!player.sliding&&Math.hypot(player.vel.x,player.vel.z)>2.5)startRoll();
   if(player.grounded)player.coyote=0.12;
+  if(player.grounded)player.slideBoostReady=true;
   player.vaultCd-=dt;player.wallKickCd-=dt;
   if(player.grounded&&!player.sliding&&wl>0&&player.vaultCd<=0)tryVault(wx,wz,hsp);
   flowTick(dt,hsp);
@@ -1042,7 +1095,9 @@ function frameSim(sdt,now){
     tier=nt;applyDistrict(tier);
     toast('РАЙОН '+(tier+1)+' · '+DISTRICTS[tier][0],tier===1?'подсказка: удерживай Q — Reaction Time':'');
   }
+  let padIdx=0;
   for(const pd of pads){
+    const myPad=padIdx++;
     if(pd.active)continue;
     if(Math.hypot(player.pos.x-pd.x,player.pos.z-pd.z)<1.5&&Math.abs(player.pos.y-pd.y)<1.6){
       pd.active=true;
@@ -1052,7 +1107,13 @@ function frameSim(sdt,now){
       if(pdAhead<7){flood.p.x-=flood.n.x*(7-pdAhead);flood.p.y-=flood.n.y*(7-pdAhead);flood.p.z-=flood.n.z*(7-pdAhead);}
       flood.pause=3;
       addFlow(6);
-      toast('ЧЕКПОЙНТ','наводнение отброшено вниз');
+      ghostSplits.push(+runTime.toFixed(2));
+      let splitTxt='наводнение отброшено вниз';
+      if(ghostData&&ghostData.splits&&ghostData.splits[myPad]!==undefined){
+        const d=runTime-ghostData.splits[myPad];
+        splitTxt=(d<=0?'сплит −':'+')+Math.abs(d).toFixed(1)+' к призраку';
+      }
+      toast('ЧЕКПОЙНТ',splitTxt);
     }
   }
   for(const s of shards){
@@ -1066,6 +1127,8 @@ function frameSim(sdt,now){
   if(beacon&&!player.won){
     if(Math.hypot(player.pos.x-beacon.x,(player.pos.y+0.9)-beacon.y,player.pos.z-beacon.z)<2.6)winRun();
   }
+  ghostRecT+=sdt;
+  if(ghostRecT>=0.1){ghostRecT=0;ghostRec.push([+runTime.toFixed(2),+player.pos.x.toFixed(2),+player.pos.y.toFixed(2),+player.pos.z.toFixed(2),+look.yaw.toFixed(2)]);}
 }
 
 /* ---------- visuals per frame ---------- */
@@ -1131,8 +1194,22 @@ function visualFrame(dt,now){
     h.mat.emissive.setHex(0xff0000);
     h.mat.emissiveIntensity=h.lock>0?(Math.sin(t*30)>0?0.5:0):0;
   }
+  // призрак лучшего забега этого сида
+  if(ghostData&&ghostData.points.length){
+    const pts=ghostData.points;
+    if(runTime<=pts[pts.length-1][0]){
+      while(ghostIdx<pts.length-2&&pts[ghostIdx+1][0]<=runTime)ghostIdx++;
+      const ga=pts[ghostIdx],gb=pts[Math.min(pts.length-1,ghostIdx+1)];
+      const gspan=Math.max(0.001,gb[0]-ga[0]),gk=clamp((runTime-ga[0])/gspan,0,1);
+      ghostMesh.position.set(lerp(ga[1],gb[1],gk),lerp(ga[2],gb[2],gk)+0.9,lerp(ga[3],gb[3],gk));
+      let gdy=gb[4]-ga[4];while(gdy>Math.PI)gdy-=2*Math.PI;while(gdy<-Math.PI)gdy+=2*Math.PI;
+      ghostMesh.rotation.y=ga[4]+gdy*gk;
+      ghostMesh.visible=true;
+    }else ghostMesh.visible=false;
+  }else ghostMesh.visible=false;
   // HUD
   el('height').textContent=Math.max(0,Math.round(p.y))+' м';
+  el('timer').textContent='⏱ '+fmtTime(runTime)+(ghostData?' · ◎ '+fmtTime(ghostData.time):'');
   el('marksVal').textContent='◆ '+(meta.marks+runMarks);
   el('flow').style.height=player.flow+'%';
   el('rt').style.width=player.rt+'%';
@@ -1205,6 +1282,7 @@ function frame(viaTick){
       }else player.rt=Math.min(100,player.rt+16*dt);
       const ts=player.rtOn?0.35:1;
       const sdt=dt*ts;
+      runTime+=sdt;
       const sub=3,h=sdt/sub;
       for(let i=0;i<sub;i++)physics(h);
       frameSim(sdt,now);
@@ -1220,7 +1298,7 @@ function frame(viaTick){
 
 /* ---------- boot ---------- */
 // отладочный доступ (тесты/консоль браузера); solids пересоздаётся при генерации — геттер
-if(typeof window!=='undefined')window.__rl={p:player,hands,look,flags,k:keys,flood,get solids(){return solids;}};
+if(typeof window!=='undefined')window.__rl={p:player,hands,look,flags,k:keys,flood,get solids(){return solids;},get runTime(){return runTime;},get seed(){return currentSeed;},get ghostN(){return ghostData?ghostData.points.length:0;},get recN(){return ghostRec.length;},get splits(){return ghostSplits;}};
 startRun((Math.random()*1e9)|0);
 requestAnimationFrame(()=>frame(0));
 // если игрок кликнул по меню до загрузки модуля — не теряем клик

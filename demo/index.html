@@ -55,7 +55,7 @@
 <div id="vig" class="hud"></div>
 <div id="edge" class="hud"></div>
 <div id="dot" class="hud"></div>
-<div id="top" class="hud"><b id="height">0 м</b><br><span id="district">—</span></div>
+<div id="top" class="hud"><b id="height">0 м</b><br><span id="district">—</span><br><span id="timer" style="color:#fff">⏱ 0:00.0</span></div>
 <div id="marks" class="hud"><span class="lbl">МЕТКИ</span><br><span id="marksVal">◆ 0</span></div>
 <div id="seed" class="hud"></div>
 <div id="flood" class="hud">НАВОДНЕНИЕ 12 м</div>
@@ -83,12 +83,13 @@
     <b>ЛКМ / ПКМ</b><span>удерживать — хват левой / правой рукой (оранжевое)</span>
     <b>W/S</b><span>в подвисе — тело вверх/вниз вокруг холда · у верхней грани W залезает наверх</span>
     <b>ЛКМ/ПКМ</b><span>держать = рука готова схватить холд под прицелом · отпустил кнопку — отпустил руку</span>
-    <b>Space</b><span>прыжок · у стены в воздухе — отскок · в подвисе — grab-jump</span>
+    <b>Space</b><span>прыжок · стена — пружина: отскок и прыжок с воллрана ускоряют · в подвисе — grab-jump</span>
     <b>Стена на скорости</b><span>влететь в стену с W на скорости — взбегание, чем быстрее, тем выше</span>
-    <b>Shift</b><span>подкат</span>
+    <b>Shift</b><span>подкат · держи Shift и прыгай точно в касание земли — цепочка разгоняет (slide-hop)</span>
     <b>Space у стены</b><span>в воздухе — отскок от стены</span>
     <b>Q</b><span>удерживать — Reaction Time (замедление)</span>
     <b>R</b><span>новый забег (новый город)</span>
+    <b>T</b><span>тот же город заново — гонка с призраком рекорда</span>
   </div>
   <div style="font-size:12px;color:#aaa;line-height:1.7">Наводнение идёт красной стеной за тобой — не отставай. Держи поток движений: на порогах Flow (25/50/75/100) Наводнение отбрасывается назад, на 100 открывается REDLINE. Усталость рук: хват двумя руками быстрее, отпускай руки на отдых. Падаешь с высоты на скорости — тело само перекатится и сохранит скорость.</div>
   <div class="go" id="goLbl">▶ КЛИК — НАЧАТЬ ЗАБЕГ</div>
@@ -99,14 +100,14 @@
   <h1 style="color:var(--red)">ПОГЛОЩЁН</h1>
   <div class="tag">НАВОДНЕНИЕ ДОГНАЛО ТЕБЯ</div>
   <div class="stats" id="deathStats"></div>
-  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД</div>
+  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД · T — ТОТ ЖЕ ГОРОД (ПРИЗРАК)</div>
 </div></div>
 
 <div id="win" class="overlay hidden"><div class="panel">
   <h1 style="color:var(--purple)">ВЕРШИНА ВЗЯТА</h1>
   <div class="tag">МАЯК ДОСТИГНУТ · ГОРОД ПРОЙДЕН</div>
   <div class="stats" id="winStats"></div>
-  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД</div>
+  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД · T — ТОТ ЖЕ ГОРОД (ПРИЗРАК)</div>
 </div></div>
 
 <script>
