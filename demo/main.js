@@ -354,7 +354,9 @@ function startRun(seed){
   tier=0;applyDistrict(0,true);
   look.yaw=spawnYaw;look.pitch=0;look.roll=0;look.bob=0;
   el('seed').textContent=`СИД #${String(seed%100000).padStart(5,'0')} · ЗАБЕГ №${meta.runs+1}`;
-  hideOverlays();
+  // при загрузке (старт ещё не начат) меню должно ОСТАТЬСЯ видимым;
+  // скрываем оверлеи только при рестарте внутри игры
+  if(started)hideOverlays();else el('start').classList.remove('hidden');
 }
 
 /* ---------- toast ---------- */
@@ -890,3 +892,5 @@ function frame(viaTick){
 /* ---------- boot ---------- */
 startRun((Math.random()*1e9)|0);
 requestAnimationFrame(()=>frame(0));
+// если игрок кликнул по меню до загрузки модуля — не теряем клик
+if(typeof window!=='undefined'&&window.__wantStart)begin();

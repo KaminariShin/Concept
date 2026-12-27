@@ -106,6 +106,11 @@
   <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД</div>
 </div></div>
 
+<script>
+  // клики по стартовому меню до загрузки основного модуля не должны теряться
+  window.__wantStart=false;
+  document.getElementById('start').addEventListener('click',function(){window.__wantStart=true;});
+</script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 <script type="module" src="./main.js"></script>
 </body>
