@@ -239,8 +239,12 @@ addEventListener('keyup',e=>{keys[e.code]=false;});
 addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('mousedown',e=>{
   if(!started||paused||player.dead||player.won)return;
-  // клик по игре без захвата = новая попытка захвата (пользовательский жест)
-  if(lockMode&&document.pointerLockElement!==canvas){tryLock();return;}
+  // клик по игре без захвата = повторная попытка (не чаще раза в 1.6с,
+  // иначе клики бесконечно продлевают «запрос» и не доходят до игры)
+  if(lockMode&&document.pointerLockElement!==canvas){
+    if(performance.now()-lockRequestedAt>1600)tryLock();
+    return;
+  }
   if(e.button===0)hands[0].want=true;
   if(e.button===2)hands[1].want=true;
 });
@@ -427,7 +431,7 @@ function findGrab(px,py,pz){
   for(const b of solids){
     if(!b.grab)continue;
     if(player.grounded&&b.maxy<player.pos.y+1.15)continue;
-    if(px>b.minx-0.35&&px<b.maxx+0.35&&py>b.miny-0.35&&py<b.maxy+0.35&&pz>b.minz-0.35&&pz<b.maxz+0.35){
+    if(px>b.minx-0.5&&px<b.maxx+0.5&&py>b.miny-0.5&&py<b.maxy+0.5&&pz>b.minz-0.5&&pz<b.maxz+0.5){
       const d=Math.abs(px-(b.minx+b.maxx)/2)+Math.abs(py-(b.miny+b.maxy)/2)+Math.abs(pz-(b.minz+b.maxz)/2);
       if(d<bd){bd=d;best=b;}
     }
@@ -442,7 +446,7 @@ function tryGrab(){
     const h=hands[i];
     if(!h.want||h.grip||h.lock>0)continue;
     const px=player.pos.x+fwdX*0.58+rX*h.side*0.2;
-    const py=eyeY-0.25;
+    const py=player.pos.y+1.25; // точка кисти: грудь, чуть ниже глаз
     const pz=player.pos.z+fwdZ*0.58+rZ*h.side*0.2;
     const c=findGrab(px,py,pz);
     if(c){
@@ -857,6 +861,9 @@ function frame(viaTick){
   if(!viaTick)lastRaf=now; // lastRaf — только для детекта сталла RAF: тик таймера его не освежает
   const dt=Math.min(0.05,(now-last)/1000);last=now;
   try{
+    // watchdog тихого отказа lock: дублируем в frame() — при живом RAF сработает здесь
+    if(started&&!paused&&!player.dead&&!player.won&&lockMode&&
+       document.pointerLockElement!==canvas&&performance.now()-lockRequestedAt>1600)lockFail();
     const playing=started&&!paused&&!player.dead&&!player.won;
     if(playing){
       const inputAlive=keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD||keys.Space||
@@ -890,6 +897,8 @@ function frame(viaTick){
 }
 
 /* ---------- boot ---------- */
+// отладочный доступ (тесты/консоль браузера); solids пересоздаётся при генерации — геттер
+if(typeof window!=='undefined')window.__rl={p:player,hands,look,flags,k:keys,get solids(){return solids;}};
 startRun((Math.random()*1e9)|0);
 requestAnimationFrame(()=>frame(0));
 // если игрок кликнул по меню до загрузки модуля — не теряем клик
