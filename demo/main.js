@@ -511,6 +511,21 @@ function engageHand(i,b,px,py,pz){
   addFlow(1);
   if(!tut.hang){tut.hang=true;toast('W — ТЕЛО ВВЕРХ К ХОЛДУ · S — ВНИЗ','Space — grab-jump вверх · отпустил кнопку — отпустил руку');}
 }
+function resolvePenetration(){
+  const p=player.pos,r=player.r,h=player.h;
+  for(let iter=0;iter<2;iter++)for(const b of solids){
+    if(p.x+r<=b.minx||p.x-r>=b.maxx||p.y+h<=b.miny||p.y>=b.maxy||p.z+r<=b.minz||p.z-r>=b.maxz)continue;
+    const pens=[
+      {v:(p.x+r)-b.minx,f:()=>p.x=b.minx-r-0.001},
+      {v:b.maxx-(p.x-r),f:()=>p.x=b.maxx+r+0.001},
+      {v:(p.z+r)-b.minz,f:()=>p.z=b.minz-r-0.001},
+      {v:b.maxz-(p.z-r),f:()=>p.z=b.maxz+r+0.001},
+    ];
+    const upPen=b.maxy-p.y;
+    if(upPen<0.35)pens.push({v:upPen,f:()=>p.y=b.maxy});
+    pens.sort((a,b2)=>a.v-b2.v)[0].f();
+  }
+}
 function detachHandsOnly(){for(const h of hands){h.grip=false;h.anchor=null;}}
 function detachHang(voluntary){
   const hg=player.hang;if(!hg)return;
@@ -576,13 +591,18 @@ function hangUpdate(dt){
     cen.x+=h.anchor.p.x;cen.y+=h.anchor.p.y;cen.z+=h.anchor.p.z;
   }
   des.multiplyScalar(1/actives.length);cen.multiplyScalar(1/actives.length);
-  des.x+=rX*ix*0.95+fwdX*iz*0.55;
-  des.z+=rZ*ix*0.95+fwdZ*iz*0.55;
-  des.y+=iz*0.9;
+  const homeDist=Math.hypot(des.x-cen.x,des.y-cen.y,des.z-cen.z); // дом уже мог быть далеко — его не трогаем
+  // рычаг ограничиваем смещением от «дома», а НЕ сферой вокруг холда —
+  // иначе хват далёкого холда резко тянул тело к стене (выброс сквозь текстуры)
+  let ox=rX*ix*0.95+fwdX*iz*0.55,oy=iz*0.9,oz=rZ*ix*0.95+fwdZ*iz*0.55;
+  const ol=Math.hypot(ox,oy,oz);
+  if(ol>1.35){ox*=1.35/ol;oy*=1.35/ol;oz*=1.35/ol;}
+  des.x+=ox;des.y+=oy;des.z+=oz;
   const vx=des.x-cen.x,vy=des.y-cen.y,vz=des.z-cen.z;
-  const vl=Math.hypot(vx,vy,vz),maxR=2.05;
+  const vl=Math.hypot(vx,vy,vz),maxR=Math.max(3.1,homeDist+0.35); // страховка растяжения, но никогда ближе дома
   if(vl>maxR){des.x=cen.x+vx/vl*maxR;des.y=cen.y+vy/vl*maxR;des.z=cen.z+vz/vl*maxR;}
   player.pos.lerp(des,1-Math.exp(-14*dt));
+  resolvePenetration(); // в подвисе физики нет — тело само выходит из геометрии
   player.vel.set(0,0,0);
 }
 
@@ -680,6 +700,7 @@ function physics(dt){
     m.t+=dt;
     const k=smooth(clamp(m.t/m.dur,0,1));
     player.pos.lerpVectors(m.from,m.to,k);
+    resolvePenetration();
     if(m.t>=m.dur){
       player.pos.copy(m.to);player.vel.set(0,0,0);
       player.grounded=true;player.mantling=null;addFlow(5);
