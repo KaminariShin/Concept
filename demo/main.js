@@ -70,7 +70,7 @@ let solids=[],shards=[],pads=[],beacon=null;
 let cityGroup=null,spawnYaw=0;
 const TIERS=12;
 function addSolid(cx,cy,cz,sx,sy,sz,cat,opts={}){
-  solids.push({minx:cx-sx/2,maxx:cx+sx/2,miny:cy-sy/2,maxy:cy+sy/2,minz:cz-sz/2,maxz:cz+sz/2,cat,grab:!!opts.grab});
+  solids.push({minx:cx-sx/2,maxx:cx+sx/2,miny:cy-sy/2,maxy:cy+sy/2,minz:cz-sz/2,maxz:cz+sz/2,cat,grab:!!opts.grab,bar:!!opts.bar});
 }
 function spawnShard(x,y,z){
   const m=new THREE.Mesh(octaGeo,yellowMat);
@@ -107,15 +107,21 @@ function genCity(seed){
   for(let t=0;t<TIERS;t++){
     if(rng()<0.45)dir=(dir+(rng()<0.5?1:3))%4;
     const [dx,dz]=D[dir];
-    const gap=t===0?3.5:6+rng()*3;
-    const tw=8+rng()*4,th=8.5+rng()*3.5;
+    let zone='facade';
+    if(t>0){const zr=rng();zone=zr<0.26?'shaft':zr<0.5?'swing':zr<0.66?'drop':'facade';}
+    let gap=t===0?3.5:6+rng()*3;
+    const tw=8+rng()*4;
+    let th=8.5+rng()*3.5;
+    if(zone==='shaft'){gap=3.4;th=7+rng()*2;}
+    else if(zone==='swing')gap=7+rng()*2;
+    else if(zone==='drop'){gap=8+rng()*3;th=-(4+rng()*3);if(prevTop+th<1.2)th=1.2-prevTop;}
     const cx=prevC.x+dx*(prevHalf+gap+tw/2);
     const cz=prevC.z+dz*(prevHalf+gap+tw/2);
     const top=prevTop+th;
     // башня
-    addSolid(cx,prevTop+th/2,cz,tw,th,tw,'gray');box(gray,cx,prevTop+th/2,cz,tw,th,tw);
+    addSolid(cx,top-7,cz,tw,14,tw,'gray');box(gray,cx,top-7,cz,tw,14,tw); // башня уходит вниз — drop-зонам можно быть ниже
     // wallrun-полоса на грани к прошлой башне — паркурный маршрут наверх без хвата
-    if(rng()<0.5&&t>0){
+    if(rng()<0.5&&t>0&&zone==='facade'){
       const offP=(rng()-0.5)*(tw-4);
       const y0p=prevTop+0.8,y1p=top-1.4;
       if(y1p>y0p+3){
@@ -127,17 +133,19 @@ function genCity(seed){
         addSolid(lipx,top-1.15,lipz,lsx,0.3,lsz,'orange',{grab:true});box(orange,lipx,top-1.15,lipz,lsx,0.3,lsz); // выступ наверху полосы
       }
     }
+    const beamY=prevTop+0.4;
+    if(zone!=='swing'&&zone!=='drop'){
     // балка от края прошлой площадки к фасаду башни (оранжевая: путь)
     const ax=prevC.x+dx*(prevHalf-0.6),az=prevC.z+dz*(prevHalf-0.6);
     const bx=cx-dx*(tw/2+0.15),bz=cz-dz*(tw/2+0.15);
-    const beamY=prevTop+0.4;
     const blen=Math.hypot(bx-ax,bz-az);
     const bmx=(ax+bx)/2,bmz=(az+bz)/2;
     const bsx=dx!==0?blen:(t===0?0.9:0.55),bsz=dz!==0?blen:(t===0?0.9:0.55);
     addSolid(bmx,beamY,bmz,bsx,0.35,bsz,'orange',{grab:true});box(orange,bmx,beamY,bmz,bsx,0.35,bsz);
     if(t===0){for(const m of [0.3,0.5,0.7])spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
     else if(rng()<0.8){const m=0.3+rng()*0.4;spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
-    // лестница уступов по фасадам
+    }
+    if(zone==='facade'||zone==='swing'){
     let ly=beamY+1.55;
     let side=(dir+2)%4;
     while(ly<top-1.2){
@@ -150,6 +158,44 @@ function genCity(seed){
       if(rng()<0.5)spawnShard(lx+nx*0.6,ly+0.75,lz+nz*0.6);
       ly+=1.25+rng()*0.3; // прыгабельные ступени: вверх можно паркуром, хват — быстрее
       side=(side+(rng()<0.5?1:3))%4;
+    }
+    }
+    // зоны: shaft (воллджампы), swing (перекладины), drop (падение с перекатом)
+    if(zone==='shaft'){
+      const mkPanel=(fx,fz,vert)=>{
+        const y0q=Math.max(0.6,prevTop-5.5),y1q=top-1.1,phq=y1q-y0q;
+        if(phq<3)return;
+        const sxq=vert==='x'?0.35:tw,szq=vert==='x'?tw:0.35;
+        addSolid(fx,(y0q+y1q)/2,fz,sxq,phq,szq,'orange',{grab:true});
+        box(orange,fx,(y0q+y1q)/2,fz,sxq,phq,szq);
+      };
+      if(dx!==0){mkPanel(cx-dx*(tw/2+0.18),cz,'x');mkPanel(prevC.x+dx*(prevHalf+0.18),prevC.z,'x');}
+      else{mkPanel(cx,cz-dz*(tw/2+0.18),'z');mkPanel(prevC.x,prevC.z+dz*(prevHalf+0.18),'z');}
+      const lipx2=dx!==0?cx-dx*(tw/2+0.62):cx,lipz2=dz!==0?cz-dz*(tw/2+0.62):cz;
+      addSolid(lipx2,top-1.05,lipz2,dx!==0?0.95:tw,0.3,dz!==0?0.95:tw,'orange',{grab:true});
+      box(orange,lipx2,top-1.05,lipz2,dx!==0?0.95:tw,0.3,dz!==0?0.95:tw);
+      const mxq=(prevC.x+dx*prevHalf+cx-dx*(tw/2))/2,mzq=(prevC.z+dz*prevHalf+cz-dz*(tw/2))/2;
+      for(let my=prevTop+1.2;my<top-1;my+=2.2)spawnShard(mxq,my,mzq);
+    }
+    if(zone==='swing'){
+      const Esx=prevC.x+dx*prevHalf,Esz=prevC.z+dz*prevHalf,Efx=cx-dx*(tw/2),Efz=cz-dz*(tw/2);
+      const nb=2+((rng()*2)|0);
+      for(let bi=0;bi<nb;bi++){
+        const f=(bi+1)/(nb+1);
+        const bx3=Esx+(Efx-Esx)*f,bz3=Esz+(Efz-Esz)*f,by3=beamY+2.4-bi*0.55;
+        const bsx3=dx!==0?0.18:3.6,bsz3=dz!==0?0.18:3.6;
+        addSolid(bx3,by3,bz3,bsx3,0.18,bsz3,'orange',{grab:true,bar:true});
+        box(orange,bx3,by3,bz3,bsx3,0.18,bsz3);
+        spawnShard(bx3,by3-0.7,bz3);
+      }
+    }
+    if(zone==='drop'){
+      const Esx=prevC.x+dx*prevHalf,Esz=prevC.z+dz*prevHalf,Efx=cx-dx*(tw/2),Efz=cz-dz*(tw/2);
+      for(const f of [0.25,0.5,0.75]){
+        const px4=Esx+(Efx-Esx)*f,pz4=Esz+(Efz-Esz)*f;
+        const py4=lerp(prevTop+1,top+1,f)-Math.sin(f*Math.PI)*1.2;
+        spawnShard(px4,py4,pz4);
+      }
     }
     // труба-шорткат
     if(rng()<0.5&&th>9.5){
@@ -216,7 +262,9 @@ const hands=[
   {st:10,grip:false,want:false,lock:0,side:-1,group:null,mat:null,gripK:0},
   {st:10,grip:false,want:false,lock:0,side:1,group:null,mat:null,gripK:0},
 ];
-const flood={y:-6,pause:3.5};
+const flood={n:new THREE.Vector3(0,0,-1),p:new THREE.Vector3(0,0,10),pause:3.5};
+const tmpN=new THREE.Vector3();
+let floodDistNow=10;
 let tier=0,started=false,paused=false,lockMode=true,everLocked=false;
 let runMarks=0,runStartTime=0,toastT=0;
 const tut={hang:false};
@@ -225,6 +273,8 @@ try{Object.assign(meta,JSON.parse(localStorage.getItem('redline_meta')||'{}'));}
 function saveMeta(){try{localStorage.setItem('redline_meta',JSON.stringify(meta));}catch(e){}}
 
 const look={yaw:0,pitch:0,roll:0,bob:0};
+const _v=new THREE.Vector3();
+let shake=0;
 
 /* ---------- hands viewmodel (диэгетичный HUD: цвет рук = выносливость) ---------- */
 function buildHands(){
@@ -234,7 +284,14 @@ function buildHands(){
     const fist=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.2,0.24),mat);
     const fore=new THREE.Mesh(new THREE.BoxGeometry(0.075,0.075,0.26),mat);
     fore.position.set(0,-0.05,0.22);
-    g.add(fist,fore);
+    const fgrp=new THREE.Group();fgrp.position.set(0,0.03,-0.12);
+    for(let fi=0;fi<4;fi++){
+      const fg=new THREE.Mesh(new THREE.BoxGeometry(0.018,0.085,0.02),mat);
+      fg.position.set(-0.032+fi*0.021,0.04,0);
+      fgrp.add(fg);
+    }
+    g.add(fist,fore,fgrp);
+    h.fingers=fgrp;
     g.position.set(h.side*0.26,-0.36,-0.5);
     g.rotation.set(-0.5,h.side*0.18,h.side*0.06);
     camera.add(g);
@@ -242,6 +299,37 @@ function buildHands(){
   }
 }
 buildHands();
+
+/* ---------- звук (синтез, без ассетов) ---------- */
+let AC=null,muted=false;
+function sfxInit(){
+  if(AC)return;
+  try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}
+}
+addEventListener('pointerdown',sfxInit);
+function thud(vol,freq,dur){
+  if(!AC||muted)return;
+  try{
+    const t=AC.currentTime;
+    const o=AC.createOscillator(),gn=AC.createGain();
+    o.type='sine';o.frequency.setValueAtTime(freq,t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(30,freq*0.4),t+dur);
+    gn.gain.setValueAtTime(vol,t);gn.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(gn).connect(AC.destination);o.start(t);o.stop(t+dur+0.02);
+  }catch(e){}
+}
+function noiseHit(vol,dur){
+  if(!AC||muted)return;
+  try{
+    const t=AC.currentTime,len=Math.max(1,Math.floor(AC.sampleRate*dur));
+    const buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);
+    for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
+    const src=AC.createBufferSource();src.buffer=buf;
+    const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=900;
+    const gn=AC.createGain();gn.gain.value=vol;
+    src.connect(f).connect(gn).connect(AC.destination);src.start(t);
+  }catch(e){}
+}
 
 /* ---------- input ---------- */
 const keys={};
@@ -252,6 +340,7 @@ addEventListener('keydown',e=>{
   if(['Space','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyR','ShiftLeft','ShiftRight'].includes(e.code))e.preventDefault();
   if(e.repeat)return;
   keys[e.code]=true;
+  if(e.code==='KeyM')muted=!muted;
   if(e.code==='Space')player.jumpBuf=0.14;
   if(e.code==='KeyW')flags.mantle=true;
   if(e.code==='KeyS')flags.drop=true;
@@ -330,6 +419,7 @@ el('death').addEventListener('click',()=>restart());
 el('win').addEventListener('click',()=>restart());
 function begin(){
   started=true;paused=false;runStartTime=performance.now();
+  sfxInit();if(AC&&AC.state==='suspended')AC.resume();
   try{window.focus();}catch(e){}
   tryLock();hideOverlays();
   toast('СМОТРИ НА СТЕНУ И ДЕРЖИ ЛКМ/ПКМ','рука сама схватит холд под прицелом · W тянет тело вверх');
@@ -377,7 +467,10 @@ function startRun(seed){
   player.hang=null;player.mantling=null;player.wallrun=null;
   idleT=0;idleHinted=false;frame._errShown=false;
   hands.forEach(h=>{h.st=10;h.grip=false;h.want=false;h.lock=0;});
-  flood.y=-6;flood.pause=3.5;
+  { // стена за спиной: нормаль — к первой башне, точка — на 10 м позади спавна
+    const fx=-Math.sin(spawnYaw),fz=-Math.cos(spawnYaw);
+    flood.n.set(fx,0,fz);flood.p.set(-fx*10,0,-fz*10);flood.pause=3.5;floodDistNow=10;
+  }
   tier=0;applyDistrict(0,true);
   look.yaw=spawnYaw;look.pitch=0;look.roll=0;look.bob=0;
   el('seed').textContent=`СИД #${String(seed%100000).padStart(5,'0')} · ЗАБЕГ №${meta.runs+1}`;
@@ -484,7 +577,7 @@ function anchorOnBox(b,px,py,pz){
     if(Math.abs(dx)>=Math.abs(dz)){a.nx=Math.sign(dx)||a.nx;a.nz=0;}
     else{a.nz=Math.sign(dz)||a.nz;a.nx=0;}
   }
-  a.box=b;a.topY=b.maxy;
+  a.box=b;a.topY=b.maxy;a.bar=!!b.bar;
   a.atTop=!!a.top||a.p.y>=b.maxy-0.35;
   return a;
 }
@@ -527,10 +620,12 @@ function engageHand(i,b,px,py,pz){
   const a=anchorOnBox(b,px,py,pz);
   h.anchor=a;h.grip=true;
   h.off=player.pos.clone().sub(a.p); // запоминаем смещение — игрок остаётся как был
-  if(!player.hang){player.hang={nx:a.nx,nz:a.nz};player.vel.set(0,0,0);}
+  if(!player.hang){player.hang={nx:a.nx,nz:a.nz};if(!a.bar)player.vel.set(0,0,0);} // перекладина сохраняет инерцию входа
+  if(a.bar)a.swingL=clamp(player.pos.distanceTo(a.p),0.9,2.3);
   player.grounded=false;player.wallrun=null;player.sliding=false;player.h=1.8;
   flags.mantle=false;
   addFlow(1);
+  noiseHit(0.5,0.07);thud(0.22,110,0.12);shake=Math.min(1,shake+0.45);
   if(!tut.hang){tut.hang=true;toast('W — ТЕЛО ВВЕРХ К ХОЛДУ · S — ВНИЗ','Space — grab-jump вверх · отпустил кнопку — отпустил руку');}
 }
 function resolvePenetration(){
@@ -549,14 +644,14 @@ function resolvePenetration(){
   }
 }
 function detachHandsOnly(){for(const h of hands){h.grip=false;h.anchor=null;}}
-function detachHang(voluntary){
+function detachHang(voluntary,keepVel){
   const hg=player.hang;if(!hg)return;
   detachHandsOnly();
   // добровольный сброс (S): блокируем мгновенный повторный хват зажатой кнопкой,
   // иначе tryGrab в следующем подшаге схватится снова — S не будет отпускать
   if(voluntary)for(const h of hands)h.lock=Math.max(h.lock,0.4);
   player.hang=null;
-  player.vel.set((hg.nx||0)*0.5,-1.2,(hg.nz||0)*0.5);
+  if(!keepVel)player.vel.set((hg.nx||0)*0.5,-1.2,(hg.nz||0)*0.5); // keepVel: отрыв со swing — полёт по инерции
 }
 function startMantle(h){
   const a=h.anchor,b=a.box;
@@ -568,10 +663,11 @@ function startMantle(h){
 }
 function hangUpdate(dt){
   // отпущенная кнопка = отпущенная рука (как в WK)
-  for(const h of hands)if(h.grip&&!h.want){h.grip=false;h.anchor=null;}
+  const wasSwing=hands.some(h=>h.grip&&h.anchor&&h.anchor.bar);
+  for(const h of hands)if(h.grip&&!h.want){h.grip=false;h.anchor=null;noiseHit(0.12,0.03);}
   tryGrab(); // готовые руки сами хватают холды под прицелом — и в полёте, и в подвисе
   let actives=hands.filter(h=>h.grip&&h.anchor);
-  if(!actives.length){detachHang(false);return;}
+  if(!actives.length){detachHang(false,wasSwing);return;} // срыв с перекладины = полёт по инерции
   const hg=player.hang;hg.nx=actives[0].anchor.nx;hg.nz=actives[0].anchor.nz;
   const iz=(keys.KeyW?1:0)-(keys.KeyS?1:0);
   const ix=(keys.KeyD?1:0)-(keys.KeyA?1:0);
@@ -594,15 +690,18 @@ function hangUpdate(dt){
   if(player.jumpBuf>0){
     player.jumpBuf=0;
     const used=actives.slice();
+    const swinging=used.some(h=>h.anchor.bar);
     const cost=1/used.length;
     let nx=0,nz=0;for(const h of used){nx+=h.anchor.nx;nz+=h.anchor.nz;}
     detachHandsOnly();player.hang=null;
     for(const h of used){h.st=Math.max(0,h.st-cost);h.lock=h.st<=0?1.0:0.25;}
-    const nl=Math.hypot(nx,nz)||1;
-    player.vel.set(nx/nl*1.0,10.2,nz/nl*1.0);
+    if(swinging){player.vel.y+=2.5;} // отрыв с раскачки: дуга + вверх
+    else{const nl=Math.hypot(nx,nz)||1;player.vel.set(nx/nl*1.0,10.2,nz/nl*1.0);}
     addFlow(7);
     return;
   }
+  // swing-перекладина: тело качается маятником вокруг неподвижного бара
+  if(actives.some(h=>h.anchor.bar)){swingUpdate(dt,actives);return;}
   if(iz||ix)addFlow(3*dt);
   // WK leverage: WASD двигает ТЕЛО вокруг неподвижных холдов (в радиусе вытянутой руки)
   const fwdX=-Math.sin(look.yaw),fwdZ=-Math.cos(look.yaw);
@@ -626,6 +725,28 @@ function hangUpdate(dt){
   player.pos.lerp(des,1-Math.exp(-14*dt));
   resolvePenetration(); // в подвисе физики нет — тело само выходит из геометрии
   player.vel.set(0,0,0);
+}
+
+function swingUpdate(dt,actives){
+  const a=actives.find(h=>h.anchor.bar).anchor;
+  if(!a.swingL)a.swingL=clamp(player.pos.distanceTo(a.p),0.9,2.3);
+  const iz=(keys.KeyW?1:0)-(keys.KeyS?1:0);
+  const ix=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  const fwdX=-Math.sin(look.yaw),fwdZ=-Math.cos(look.yaw);
+  const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+  player.vel.x+=rX*ix*9*dt+fwdX*iz*7*dt;
+  player.vel.z+=rZ*ix*9*dt+fwdZ*iz*7*dt;
+  player.vel.y-=24*dt;
+  player.pos.addScaledVector(player.vel,dt);
+  const dx=player.pos.x-a.p.x,dy=player.pos.y-a.p.y,dz=player.pos.z-a.p.z;
+  const dist=Math.hypot(dx,dy,dz);
+  if(dist>a.swingL&&dist>1e-4){
+    const s=a.swingL/dist;
+    player.pos.set(a.p.x+dx*s,a.p.y+dy*s,a.p.z+dz*s);
+    const vr=(player.vel.x*dx+player.vel.y*dy+player.vel.z*dz)/dist;
+    if(vr>0){player.vel.x-=dx/dist*vr;player.vel.y-=dy/dist*vr;player.vel.z-=dz/dist*vr;}
+  }
+  resolvePenetration();
 }
 
 /* ---------- wall-run ---------- */
@@ -675,6 +796,7 @@ function startSlide(){
   addFlow(3);
 }
 function startRoll(){
+  shake=Math.min(1,shake+0.35);noiseHit(0.25,0.12);
   // ME-перекат: приземление с высоты на скорости сохраняет моментум
   player.sliding=true;player.h=0.95;player.rollT=0.38;
   player.vel.x*=1.04;player.vel.z*=1.04;
@@ -714,7 +836,7 @@ function flowTick(dt,hsp){
   const st=Math.min(4,Math.floor(player.flow/25));
   if(st>player.flowStage){
     const push=st===4?7:2.5;
-    flood.y-=push;flood.pause=Math.max(flood.pause,0.4);
+    flood.p.x-=flood.n.x*push;flood.p.z-=flood.n.z*push;flood.pause=Math.max(flood.pause,0.6);
     toast(st===4?'REDLINE':'ПОРОГ FLOW '+st*25,'наводнение отброшено на '+push+' м');
   }
   player.flowStage=st;
@@ -801,7 +923,7 @@ function physics(dt){
         const hit=findWall(d[0],d[1]);
         if(hit){
           player.vel.x=hit.nx*5.2;player.vel.z=hit.nz*5.2;player.vel.y=8.4;
-          player.wallKickCd=0.25;player.jumpBuf=0;addFlow(4);
+          player.wallKickCd=0.25;player.jumpBuf=0;addFlow(4);shake=Math.min(1,shake+0.3);thud(0.2,150,0.12);
           player.grounded=false;
           break;
         }
@@ -823,9 +945,22 @@ function physics(dt){
 
 /* ---------- per-frame sim (Наводнение, чекпойнты, метки, районы) ---------- */
 function frameSim(sdt,now){
+  // стена ползёт по нормали среднего движения игрока; отстала — нагоняет
+  const hvx=player.vel.x,hvz=player.vel.z,hsp2=Math.hypot(hvx,hvz);
+  if(hsp2>1.5){
+    tmpN.set(hvx/hsp2,0,hvz/hsp2);
+    flood.n.lerp(tmpN,1-Math.exp(-0.6*sdt)).normalize();
+  }
   if(flood.pause>0)flood.pause-=sdt;
-  else flood.y+=(0.85+tier*0.05+(flood.y<player.pos.y-42?2.2:0))*sdt;
-  if(player.pos.y+0.25<flood.y)die();
+  else{
+    const fdPre=(player.pos.x-flood.p.x)*flood.n.x+(player.pos.z-flood.p.z)*flood.n.z;
+    let sp=3.1+tier*0.3;
+    if(fdPre>42)sp*=2.1;
+    flood.p.x+=flood.n.x*sp*sdt;
+    flood.p.z+=flood.n.z*sp*sdt;
+  }
+  floodDistNow=(player.pos.x-flood.p.x)*flood.n.x+(player.pos.z-flood.p.z)*flood.n.z;
+  if(floodDistNow<0.3)die();
   const nt=clamp(Math.floor(Math.max(0,player.pos.y)/10),0,DISTRICTS.length-1);
   if(nt!==tier){
     tier=nt;applyDistrict(tier);
@@ -837,7 +972,9 @@ function frameSim(sdt,now){
       pd.active=true;
       pd.mesh.material.emissiveIntensity=1.5;
       pd.mesh.material.color.setHex(0x7dffc0);
-      flood.y=Math.min(flood.y,pd.y-5);flood.pause=5;
+      const pdAhead=(pd.x-flood.p.x)*flood.n.x+(pd.z-flood.p.z)*flood.n.z;
+      if(pdAhead<7){flood.p.x-=flood.n.x*(7-pdAhead);flood.p.z-=flood.n.z*(7-pdAhead);}
+      flood.pause=3;
       addFlow(6);
       toast('ЧЕКПОЙНТ','наводнение отброшено вниз');
     }
@@ -867,22 +1004,31 @@ function visualFrame(dt,now){
   const rollT=player.wallrun?look.rollT:(player.sliding?0.1:0);
   look.roll=lerp(look.roll,rollT,1-Math.exp(-8*dt));
   camera.position.set(p.x,p.y+eye+bobY,p.z);
+  shake*=Math.exp(-7*dt);
+  if(shake>0.02){
+    camera.position.x+=(Math.random()-0.5)*shake*0.05;
+    camera.position.y+=(Math.random()-0.5)*shake*0.05;
+    camera.position.z+=(Math.random()-0.5)*shake*0.05;
+  }
   camera.rotation.set(look.pitch,look.yaw,look.roll);
   const fovT=78+Math.min(1,hsp/10)*5+(player.redline?8:0)+(player.rtOn?4:0);
   camera.fov=lerp(camera.fov,fovT,1-Math.exp(-6*dt));
   camera.updateProjectionMatrix();
   // палитра: фон/туман к району, туман краснеет у Наводнения
-  const prox=clamp(1-(p.y-flood.y)/12,0,1);
+  const prox=clamp(1-floodDistNow/12,0,1);
   bgCur.lerp(bgTgt,1-Math.exp(-1.5*dt));
   grayCur.lerp(grayTgt,1-Math.exp(-1.5*dt));
   grayMat.color.copy(grayCur);
   bgSky.copy(bgCur).lerp(REDCOL,prox*0.3);
   scene.fog.color.copy(bgCur).lerp(REDCOL,prox*0.55);
   // Наводнение
-  floodMesh.position.y=flood.y;
-  floodGlow.position.y=flood.y+0.3;
+  floodMesh.position.set(flood.p.x,55,flood.p.z);
+  floodMesh.rotation.set(0,Math.atan2(flood.n.x,flood.n.z),0);
+  floodGlow.position.set(flood.p.x,55,flood.p.z);
+  floodGlow.rotation.copy(floodMesh.rotation);
   floodMat.opacity=0.8+0.06*Math.sin(now*0.002);
   orangeMat.emissiveIntensity=0.22+(player.flow/100)*1.1;
+  camera.updateMatrixWorld();
   // руки
   for(const h of hands){
     h.gripK=lerp(h.gripK,h.grip?1:0,1-Math.exp(-10*dt));
@@ -893,6 +1039,14 @@ function visualFrame(dt,now){
       h.side*lerp(0.26,0.14,g)+Math.sin(t*37+h.side*3)*sh,
       lerp(-0.36,-0.12,g)+Math.sin(t*41)*sh*1.4+bobY*0.5,
       lerp(-0.5,-0.44,g));
+    if(h.grip&&h.anchor&&g>0.02){
+      // рука визуально лежит на холде: проецируем якорь в пространство камеры
+      _v.copy(h.anchor.p);camera.worldToLocal(_v);
+      h.group.position.x=lerp(h.group.position.x,clamp(_v.x,-0.55,0.55),g);
+      h.group.position.y=lerp(h.group.position.y,clamp(_v.y,-0.55,0.32),g);
+      h.group.position.z=lerp(h.group.position.z,clamp(_v.z,-2.0,-0.35),g);
+    }
+    if(h.fingers)h.fingers.rotation.x=-1.25*g+Math.sin(t*41)*sh*1.4;
     h.group.rotation.x=lerp(-0.5,-1.15,g)+Math.sin(look.bob*2)*0.03;
     h.group.rotation.y=h.side*lerp(0.18,0.05,g);
     h.mat.color.setHex(0xd8cfc4).lerp(REDCOL,1-h.st/10);
@@ -906,7 +1060,7 @@ function visualFrame(dt,now){
   el('rt').style.width=player.rt+'%';
   el('rt').style.background=player.rtOn?'#fff':'#cfd4d9';
   el('redline-lbl').style.opacity=player.redline?1:0;
-  const fd=Math.max(0,p.y-flood.y);
+  const fd=Math.max(0,floodDistNow);
   el('flood').textContent='НАВОДНЕНИЕ '+Math.round(fd)+' м';
   el('flood').style.opacity=fd<6?(0.55+0.45*Math.sin(now/120)):0.9;
   el('vig').style.boxShadow=`inset 0 0 140px ${40+60*prox}px rgba(255,45,45,${0.12+0.5*prox+(player.dead?0.55:0)})`;
