@@ -106,18 +106,32 @@ function genCity(seed){
   let prevC={x:0,z:0},prevHalf=13,prevTop=0;
   for(let t=0;t<TIERS;t++){
     if(rng()<0.45)dir=(dir+(rng()<0.5?1:3))%4;
-    const [dx,dz]=D[dir];
+    let [dx,dz]=D[dir];
     let zone='facade';
-    if(t>0){const zr=rng();zone=zr<0.26?'shaft':zr<0.5?'swing':zr<0.66?'drop':'facade';}
+    if(t>0){const zr=rng();zone=zr<0.2?'shaft':zr<0.46?'swing':zr<0.7?'drop':zr<0.88?'bridge':'facade';}
     let gap=t===0?3.5:6+rng()*3;
     const tw=8+rng()*4;
     let th=8.5+rng()*3.5;
-    if(zone==='shaft'){gap=3.4;th=7+rng()*2;}
-    else if(zone==='swing')gap=7+rng()*2;
-    else if(zone==='drop'){gap=8+rng()*3;th=-(4+rng()*3);if(prevTop+th<1.2)th=1.2-prevTop;}
-    const cx=prevC.x+dx*(prevHalf+gap+tw/2);
-    const cz=prevC.z+dz*(prevHalf+gap+tw/2);
+    if(zone==='shaft'){gap=3.4;th=6+rng()*2;}
+    else if(zone==='swing'){gap=8+rng()*3;th=5+rng()*2.5;}
+    else if(zone==='drop'){gap=9+rng()*3;th=-(5+rng()*4);if(prevTop+th<1.2)th=1.2-prevTop;}
+    else if(zone==='bridge'){gap=9+rng()*3;th=rng()*1.5;}
+    else{gap=7+rng()*4;th=6+rng()*3;}
+    let cx=prevC.x+dx*(prevHalf+gap+tw/2);
+    let cz=prevC.z+dz*(prevHalf+gap+tw/2);
     const top=prevTop+th;
+    // валидация: цепочка не должна заворачиваться в себя — иначе поздние башни
+    // встают поверх ранних разрывов/swing-перекладин (бары в бетоне)
+    for(let tries=0;tries<5;tries++){
+      const clash=solids.some(b=>{
+        if(b.maxy<top-14||b.miny>top)return false;
+        return cx-tw/2<b.maxx-0.3&&cx+tw/2>b.minx+0.3&&cz-tw/2<b.maxz-0.3&&cz+tw/2>b.minz+0.3;
+      });
+      if(!clash)break;
+      dir=(dir+1)%4;[dx,dz]=D[dir];
+      cx=prevC.x+dx*(prevHalf+gap+tw/2);
+      cz=prevC.z+dz*(prevHalf+gap+tw/2);
+    }
     // башня
     addSolid(cx,top-7,cz,tw,14,tw,'gray');box(gray,cx,top-7,cz,tw,14,tw); // башня уходит вниз — drop-зонам можно быть ниже
     // wallrun-полоса на грани к прошлой башне — паркурный маршрут наверх без хвата
@@ -189,6 +203,12 @@ function genCity(seed){
         spawnShard(bx3,by3-0.7,bz3);
       }
     }
+    if(zone==='bridge'){
+      // островок посреди разрыва: страховка при падении с балки + метка
+      const mx5=(prevC.x+dx*prevHalf+cx-dx*(tw/2))/2,mz5=(prevC.z+dz*prevHalf+cz-dz*(tw/2))/2;
+      addSolid(mx5,beamY-3,mz5,3,6.8,3,'gray');box(gray,mx5,beamY-3,mz5,3,6.8,3);
+      spawnShard(mx5,beamY+1.1,mz5);
+    }
     if(zone==='drop'){
       const Esx=prevC.x+dx*prevHalf,Esz=prevC.z+dz*prevHalf,Efx=cx-dx*(tw/2),Efz=cz-dz*(tw/2);
       for(const f of [0.25,0.5,0.75]){
@@ -256,15 +276,14 @@ const player={
   flow:0,flowStage:0,redline:false,
   rt:100,rtOn:false,
   maxH:0,dead:false,won:false,
-  hang:null,mantling:null,wallrun:null,
+  hang:null,mantling:null,wallrun:null,climb:null,
 };
 const hands=[
   {st:10,grip:false,want:false,lock:0,side:-1,group:null,mat:null,gripK:0},
   {st:10,grip:false,want:false,lock:0,side:1,group:null,mat:null,gripK:0},
 ];
-const flood={n:new THREE.Vector3(0,0,-1),p:new THREE.Vector3(0,0,10),pause:3.5};
-const tmpN=new THREE.Vector3();
-let floodDistNow=10;
+const flood={n:new THREE.Vector3(0,0.7,-0.7).normalize(),p:new THREE.Vector3(0,-10,10),t:new THREE.Vector3(1,0,0),pause:3.5};
+let floodDistNow=14;
 let tier=0,started=false,paused=false,lockMode=true,everLocked=false;
 let runMarks=0,runStartTime=0,toastT=0;
 const tut={hang:false};
@@ -467,9 +486,13 @@ function startRun(seed){
   player.hang=null;player.mantling=null;player.wallrun=null;
   idleT=0;idleHinted=false;frame._errShown=false;
   hands.forEach(h=>{h.st=10;h.grip=false;h.want=false;h.lock=0;});
-  { // стена за спиной: нормаль — к первой башне, точка — на 10 м позади спавна
-    const fx=-Math.sin(spawnYaw),fz=-Math.cos(spawnYaw);
-    flood.n.set(fx,0,fz);flood.p.set(-fx*10,0,-fz*10);flood.pause=3.5;floodDistNow=10;
+  { // диагональ: нормаль — от спавна к маяку и вверх; плоскость ползёт снизу-сзади к финишу
+    let ax=beacon?beacon.x:0,az=beacon?beacon.z:-10;
+    const al=Math.hypot(ax,az)||1;ax/=al;az/=al;
+    flood.n.set(ax*0.85,0.75,az*0.85).normalize();
+    flood.t.set(0,1,0).addScaledVector(flood.n,-flood.n.y).normalize();
+    flood.p.set(-flood.n.x*14,-flood.n.y*14,-flood.n.z*14);
+    flood.pause=3.5;floodDistNow=14;
   }
   tier=0;applyDistrict(0,true);
   look.yaw=spawnYaw;look.pitch=0;look.roll=0;look.bob=0;
@@ -507,6 +530,12 @@ function overlap(px,py,pz,h,b){
 function collideAxis(axis){
   const p=player.pos,h=player.h;
   for(const b of solids){
+    if(b.bar)continue; // перекладина — не пол/стена для корпуса, только для рук
+    if(player.climb){
+      const cb=player.climb.box;
+      const attached=b!==cb&&b.minx<cb.maxx+0.55&&b.maxx>cb.minx-0.55&&b.minz<cb.maxz+0.55&&b.maxz>cb.minz-0.55&&b.miny<cb.maxy&&b.maxy>cb.miny;
+      if(attached||(b.maxy-b.miny)<0.5)continue; // фасадная мебель (полосы/уступы) не блокирует взбегание
+    }
     if(!overlap(p.x,p.y,p.z,h,b))continue;
     if(axis===1){
       if(player.vel.y<=0){p.y=b.maxy;player.vel.y=0;player.grounded=true;}
@@ -526,14 +555,14 @@ function findWall(dx,dz){
   const minz=p.z-r+(dz<0?dz*ext:0),maxz=p.z+r+(dz>0?dz*ext:0);
   let best=null;
   for(const b of solids){
-    if(b.cat!=='gray'&&b.cat!=='orange')continue;
+    if(b.bar||(b.cat!=='gray'&&b.cat!=='orange'))continue;
     if(b.maxy<p.y+0.8||b.miny>p.y+1.7)continue;
     if(maxx>b.minx&&minx<b.maxx&&maxz>b.minz&&minz<b.maxz){
       const pen=Math.min(maxx-b.minx,b.maxx-minx,maxz-b.minz,b.maxz-minz);
       if(!best||pen>best.pen){
         const nx=Math.abs(dx)>Math.abs(dz)?-Math.sign(dx)||-1:0;
         const nz=nx===0?-Math.sign(dz)||-1:0;
-        best={nx,nz,pen};
+        best={nx,nz,pen,box:b};
       }
     }
   }
@@ -622,7 +651,7 @@ function engageHand(i,b,px,py,pz){
   h.off=player.pos.clone().sub(a.p); // запоминаем смещение — игрок остаётся как был
   if(!player.hang){player.hang={nx:a.nx,nz:a.nz};if(!a.bar)player.vel.set(0,0,0);} // перекладина сохраняет инерцию входа
   if(a.bar)a.swingL=clamp(player.pos.distanceTo(a.p),0.9,2.3);
-  player.grounded=false;player.wallrun=null;player.sliding=false;player.h=1.8;
+  player.grounded=false;player.wallrun=null;player.climb=null;player.sliding=false;player.h=1.8;
   flags.mantle=false;
   addFlow(1);
   noiseHit(0.5,0.07);thud(0.22,110,0.12);shake=Math.min(1,shake+0.45);
@@ -630,7 +659,7 @@ function engageHand(i,b,px,py,pz){
 }
 function resolvePenetration(){
   const p=player.pos,r=player.r,h=player.h;
-  for(let iter=0;iter<2;iter++)for(const b of solids){
+  for(let iter=0;iter<2;iter++)for(const b of solids){if(b.bar)continue;
     if(p.x+r<=b.minx||p.x-r>=b.maxx||p.y+h<=b.miny||p.y>=b.maxy||p.z+r<=b.minz||p.z-r>=b.maxz)continue;
     const pens=[
       {v:(p.x+r)-b.minx,f:()=>p.x=b.minx-r-0.001},
@@ -750,8 +779,49 @@ function swingUpdate(dt,actives){
 }
 
 /* ---------- wall-run ---------- */
+function updateClimb(dt){
+  // взбегание: скорость подъёма задана входной скоростью и тает; чем быстрее влетел — тем выше
+  const cl=player.climb,b=cl.box;
+  cl.speed-=2.4*dt;
+  const topReach=player.pos.y+1.55>=b.maxy;
+  if(topReach&&cl.speed>=1.1){
+    player.mantling={from:player.pos.clone(),
+      to:new THREE.Vector3(clampInset(player.pos.x,b.minx,b.maxx,0.42),b.maxy+0.02,clampInset(player.pos.z,b.minz,b.maxz,0.42)),
+      t:0,dur:0.18};
+    addFlow(4);shake=Math.min(1,shake+0.3);
+    player.climb=null;look.rollT=0;
+    return;
+  }
+  if(cl.speed<1.1||!keys.KeyW){player.climb=null;look.rollT=0;return;}
+  if(cl.nx>0)player.pos.x=b.maxx+player.r+0.02;else if(cl.nx<0)player.pos.x=b.minx-player.r-0.02;
+  if(cl.nz>0)player.pos.z=b.maxz+player.r+0.02;else if(cl.nz<0)player.pos.z=b.minz-player.r-0.02;
+  player.vel.y=cl.speed;
+  player.vel.x=cl.nx*0.6;player.vel.z=cl.nz*0.6;
+  const inp=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  if(inp){
+    const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+    if(cl.nx!==0)player.pos.z=clampInset(player.pos.z+inp*(Math.sign(rZ)||1)*3.2*dt,b.minz,b.maxz,0.3);
+    else player.pos.x=clampInset(player.pos.x+inp*(Math.sign(rX)||1)*3.2*dt,b.minx,b.maxx,0.3);
+  }
+  player.grounded=false;
+  look.rollT=(cl.nx*Math.cos(look.yaw)-cl.nz*Math.sin(look.yaw))>0?-0.22:0.22;
+  addFlow(6*dt);
+}
 function updateWallrun(dt){
   const fwdX=-Math.sin(look.yaw),fwdZ=-Math.cos(look.yaw);
+  if(player.climb){updateClimb(dt);return;}
+  if(!player.grounded&&keys.KeyW&&player.vel.y<4&&!player.wallrun){
+    const hspNow=Math.hypot(player.vel.x,player.vel.z);
+    if(hspNow>=6.5){
+      const hit=findWall(fwdX,fwdZ);
+      if(hit&&hit.box){
+        player.climb={box:hit.box,nx:hit.nx,nz:hit.nz,speed:Math.min(7.4,2.2+hspNow*0.45)};
+        addFlow(2);noiseHit(0.3,0.06);shake=Math.min(1,shake+0.25);
+        updateClimb(dt);
+        return;
+      }
+    }
+  }
   const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
   const hsp=Math.hypot(player.vel.x,player.vel.z);
   const fwd=keys.KeyW;
@@ -805,6 +875,7 @@ function startRoll(){
 function canStand(){
   const p=player.pos;
   for(const b of solids){
+    if(b.bar)continue;
     if(p.x+player.r>b.minx&&p.x-player.r<b.maxx&&p.z+player.r>b.minz&&p.z-player.r<b.maxz&&
        p.y+1.8>b.miny+0.02&&p.y+0.95<b.maxy-0.02)return false;
   }
@@ -813,6 +884,7 @@ function canStand(){
 function tryVault(wx,wz,hsp){
   const px=player.pos.x+wx*0.7,pz=player.pos.z+wz*0.7,py=player.pos.y;
   for(const b of solids){
+    if(b.bar)continue;
     const top=b.maxy;
     if(top>py+0.3&&top<py+1.25&&px+player.r>b.minx&&px-player.r<b.maxx&&pz+player.r>b.minz&&pz-player.r<b.maxz){
       player.vel.y=7.2;
@@ -836,7 +908,7 @@ function flowTick(dt,hsp){
   const st=Math.min(4,Math.floor(player.flow/25));
   if(st>player.flowStage){
     const push=st===4?7:2.5;
-    flood.p.x-=flood.n.x*push;flood.p.z-=flood.n.z*push;flood.pause=Math.max(flood.pause,0.6);
+    flood.p.x-=flood.n.x*push;flood.p.y-=flood.n.y*push;flood.p.z-=flood.n.z*push;flood.pause=Math.max(flood.pause,0.6);
     toast(st===4?'REDLINE':'ПОРОГ FLOW '+st*25,'наводнение отброшено на '+push+' м');
   }
   player.flowStage=st;
@@ -894,7 +966,9 @@ function physics(dt){
     const cap=Math.max(maxS,hs2);
     if(hs2>cap){player.vel.x*=cap/hs2;player.vel.z*=cap/hs2;}
   }
-  if(player.wallrun){
+  if(player.climb){
+    // vel.y ведёт updateClimb — гравитацию не применяем
+  }else if(player.wallrun){
     player.vel.y=Math.max(player.vel.y-5*dt,-2.2);
     if(player.vel.y>1.4)player.vel.y=1.4;
   }else{
@@ -903,7 +977,12 @@ function physics(dt){
   }
   player.jumpBuf-=dt;player.coyote-=dt;
   if(player.jumpBuf>0){
-    if(player.wallrun){
+    if(player.climb){
+      const cl=player.climb;
+      player.vel.x=cl.nx*4.5;player.vel.z=cl.nz*4.5;player.vel.y=9.2;
+      player.climb=null;look.rollT=0;addFlow(4);shake=Math.min(1,shake+0.3);noiseHit(0.3,0.06);
+      player.grounded=false;player.coyote=0;player.jumpBuf=0;
+    }else if(player.wallrun){
       const wr=player.wallrun;
       const sp=Math.max(Math.hypot(player.vel.x,player.vel.z),7.5);
       player.vel.x=(wr.tx||0)*sp+wr.nx*4.2;
@@ -945,21 +1024,18 @@ function physics(dt){
 
 /* ---------- per-frame sim (Наводнение, чекпойнты, метки, районы) ---------- */
 function frameSim(sdt,now){
-  // стена ползёт по нормали среднего движения игрока; отстала — нагоняет
-  const hvx=player.vel.x,hvz=player.vel.z,hsp2=Math.hypot(hvx,hvz);
-  if(hsp2>1.5){
-    tmpN.set(hvx/hsp2,0,hvz/hsp2);
-    flood.n.lerp(tmpN,1-Math.exp(-0.6*sdt)).normalize();
-  }
+  // фиксированная диагональная плоскость монотонно идёт снизу-сзади вверх к финишу;
+  // виляния и «возвраты» маршрута её не разворачивают — она всегда давит к маяку
   if(flood.pause>0)flood.pause-=sdt;
   else{
-    const fdPre=(player.pos.x-flood.p.x)*flood.n.x+(player.pos.z-flood.p.z)*flood.n.z;
-    let sp=3.1+tier*0.3;
+    const fdPre=(player.pos.x-flood.p.x)*flood.n.x+(player.pos.y-flood.p.y)*flood.n.y+(player.pos.z-flood.p.z)*flood.n.z;
+    let sp=2.7+tier*0.22;
     if(fdPre>42)sp*=2.1;
     flood.p.x+=flood.n.x*sp*sdt;
+    flood.p.y+=flood.n.y*sp*sdt;
     flood.p.z+=flood.n.z*sp*sdt;
   }
-  floodDistNow=(player.pos.x-flood.p.x)*flood.n.x+(player.pos.z-flood.p.z)*flood.n.z;
+  floodDistNow=(player.pos.x-flood.p.x)*flood.n.x+(player.pos.y-flood.p.y)*flood.n.y+(player.pos.z-flood.p.z)*flood.n.z;
   if(floodDistNow<0.3)die();
   const nt=clamp(Math.floor(Math.max(0,player.pos.y)/10),0,DISTRICTS.length-1);
   if(nt!==tier){
@@ -972,8 +1048,8 @@ function frameSim(sdt,now){
       pd.active=true;
       pd.mesh.material.emissiveIntensity=1.5;
       pd.mesh.material.color.setHex(0x7dffc0);
-      const pdAhead=(pd.x-flood.p.x)*flood.n.x+(pd.z-flood.p.z)*flood.n.z;
-      if(pdAhead<7){flood.p.x-=flood.n.x*(7-pdAhead);flood.p.z-=flood.n.z*(7-pdAhead);}
+      const pdAhead=(pd.x-flood.p.x)*flood.n.x+(pd.y-flood.p.y)*flood.n.y+(pd.z-flood.p.z)*flood.n.z;
+      if(pdAhead<7){flood.p.x-=flood.n.x*(7-pdAhead);flood.p.y-=flood.n.y*(7-pdAhead);flood.p.z-=flood.n.z*(7-pdAhead);}
       flood.pause=3;
       addFlow(6);
       toast('ЧЕКПОЙНТ','наводнение отброшено вниз');
@@ -1022,9 +1098,11 @@ function visualFrame(dt,now){
   bgSky.copy(bgCur).lerp(REDCOL,prox*0.3);
   scene.fog.color.copy(bgCur).lerp(REDCOL,prox*0.55);
   // Наводнение
-  floodMesh.position.set(flood.p.x,55,flood.p.z);
-  floodMesh.rotation.set(0,Math.atan2(flood.n.x,flood.n.z),0);
-  floodGlow.position.set(flood.p.x,55,flood.p.z);
+  floodMesh.position.set(flood.p.x+flood.t.x*55,flood.p.y+flood.t.y*55,flood.p.z+flood.t.z*55);
+  floodMesh.rotation.order='YXZ';
+  floodMesh.rotation.y=Math.atan2(flood.n.x,flood.n.z);
+  floodMesh.rotation.x=-Math.asin(clamp(flood.n.y,-1,1));
+  floodGlow.position.copy(floodMesh.position);
   floodGlow.rotation.copy(floodMesh.rotation);
   floodMat.opacity=0.8+0.06*Math.sin(now*0.002);
   orangeMat.emissiveIntensity=0.22+(player.flow/100)*1.1;
