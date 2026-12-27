@@ -1,0 +1,23 @@
+{
+  "name": "concept",
+  "version": "1.0.0",
+  "description": "Игровой концепт: **REDLINE** — паркур-рогалайк от первого лица (в духе Mirror's Edge × White Knuckle).",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KaminariShin/Concept.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/KaminariShin/Concept/issues"
+  },
+  "homepage": "https://github.com/KaminariShin/Concept#readme",
+  "dependencies": {
+    "three": "^0.180.0"
+  }
+}

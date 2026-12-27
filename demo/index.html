@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<link rel="icon" href="data:,"/>
+<title>REDLINE — вертикальное демо</title>
+<style>
+  :root{
+    --orange:#ff7a1c; --red:#ff2d2d; --green:#27d97f; --yellow:#ffd23f; --purple:#a44bff;
+    --paper:#eceae4;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;overflow:hidden;background:#101114;color:#eee;
+    font-family:ui-monospace,"Cascadia Mono",Consolas,"JetBrains Mono",monospace}
+  canvas{display:block}
+  .hud{position:fixed;pointer-events:none;user-select:none;text-shadow:0 1px 3px rgba(0,0,0,.55);z-index:2}
+  #dot{left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#fff;border-radius:50%;opacity:.7;box-shadow:0 0 3px #000}
+  #top{left:16px;top:14px;font-size:13px;line-height:1.5;color:#ddd}
+  #top b{font-size:21px;letter-spacing:1px;color:#fff}
+  #marks{right:16px;top:14px;font-size:17px;color:var(--purple);text-align:right}
+  #marks .lbl{font-size:10px;color:#999;letter-spacing:2px}
+  #seed{right:16px;top:56px;font-size:10px;color:#888;text-align:right;letter-spacing:1px}
+  #flood{left:50%;bottom:24px;transform:translateX(-50%);color:var(--red);font-size:14px;letter-spacing:3px;text-align:center}
+  #flowwrap{left:14px;top:50%;transform:translateY(-50%);width:8px;height:220px;background:rgba(255,255,255,.12);border-radius:4px;overflow:hidden}
+  #flow{position:absolute;bottom:0;left:0;right:0;height:0%;background:var(--orange)}
+  #flowwrap .tick{position:absolute;left:0;right:0;height:1px;background:rgba(255,255,255,.28)}
+  #redline-lbl{left:28px;top:calc(50% + 118px);color:var(--orange);font-size:11px;letter-spacing:4px;opacity:0;transition:opacity .2s}
+  #rtwrap{left:14px;bottom:18px;width:140px;height:6px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden}
+  #rt{height:100%;width:100%;background:#cfd4d9}
+  #toast{left:50%;top:16%;transform:translateX(-50%);font-size:15px;letter-spacing:3px;color:#fff;opacity:0;transition:opacity .4s;text-align:center;white-space:pre-line}
+  #toast .sub{font-size:11px;letter-spacing:1px;color:#bbb}
+  #vig{inset:0}
+  #edge{inset:0;transition:box-shadow .25s}
+  .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(12,13,15,.86);backdrop-filter:blur(6px);z-index:10}
+  .panel{max-width:660px;padding:34px 44px;background:#15161aee;border:1px solid #2a2c31;border-radius:10px}
+  .panel h1{margin:0 0 4px;font-size:42px;letter-spacing:8px;color:var(--paper)}
+  .panel h1 span{color:var(--red)}
+  .panel .tag{color:#9aa;font-size:11px;letter-spacing:2px;margin-bottom:20px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 20px;font-size:11px;color:#ccc}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .controls{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:12.5px;color:#cfcfcf;margin-bottom:20px}
+  .controls b{color:#fff;background:#26282d;padding:1px 8px;border-radius:4px;font-weight:600;white-space:nowrap;justify-self:start}
+  .go{margin-top:8px;font-size:15px;letter-spacing:3px;color:var(--orange);animation:pulse 1.6s infinite}
+  .note{margin-top:14px;font-size:10.5px;color:#777;line-height:1.6}
+  .stats{margin:10px 0 16px;font-size:13px;color:#cfcfcf;line-height:2}
+  .stats b{color:#fff}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="vig" class="hud"></div>
+<div id="edge" class="hud"></div>
+<div id="dot" class="hud"></div>
+<div id="top" class="hud"><b id="height">0 м</b><br><span id="district">—</span></div>
+<div id="marks" class="hud"><span class="lbl">МЕТКИ</span><br><span id="marksVal">◆ 0</span></div>
+<div id="seed" class="hud"></div>
+<div id="flood" class="hud">НАВОДНЕНИЕ 12 м</div>
+<div id="flowwrap" class="hud"><div id="flow"></div>
+  <div class="tick" style="bottom:25%"></div><div class="tick" style="bottom:50%"></div><div class="tick" style="bottom:75%"></div>
+</div>
+<div id="redline-lbl" class="hud">REDLINE</div>
+<div id="rtwrap" class="hud"><div id="rt"></div></div>
+<div id="toast" class="hud"></div>
+
+<div id="start" class="overlay"><div class="panel">
+  <h1>RED<span>LINE</span></h1>
+  <div class="tag">ПАРКУР-РОГАЛАЙК · ВЕРТИКАЛЬНОЕ ДЕМО · ГОРОД СОБИРАЕТСЯ ЗАНОВО КАЖДЫЙ ЗАБЕГ</div>
+  <div class="legend">
+    <span><i style="background:var(--orange)"></i>путь и зацепы</span>
+    <span><i style="background:var(--red)"></i>угроза</span>
+    <span><i style="background:var(--green)"></i>чекпойнт</span>
+    <span><i style="background:var(--yellow)"></i>метки</span>
+    <span><i style="background:var(--purple)"></i>цель / мета</span>
+  </div>
+  <div class="controls">
+    <b>WASD</b><span>бег</span>
+    <b>Мышь</b><span>обзор</span>
+    <b>ЛКМ / ПКМ</b><span>удерживать — хват левой / правой рукой (оранжевое)</span>
+    <b>W</b><span>в подвисе на уступе — залезть · A/D — смещаться · S — отпустить</span>
+    <b>Space</b><span>прыжок · в подвисе — динамо вверх</span>
+    <b>Shift</b><span>подкат</span>
+    <b>Q</b><span>удерживать — Reaction Time (замедление)</span>
+    <b>R</b><span>новый забег (новый город)</span>
+  </div>
+  <div style="font-size:12px;color:#aaa;line-height:1.7">Наводнение поднимается — красная линия не щадит. Держи поток движений: на порогах Flow (25/50/75/100) Наводнение отбрасывается вниз, на 100 открывается REDLINE. Усталость рук: хват двумя руками быстрее, отпускай руки на отдых.</div>
+  <div class="go" id="goLbl">▶ КЛИК — НАЧАТЬ ЗАБЕГ</div>
+  <div class="note">Нужны клавиатура и мышь. Метки не сгорают при смерти — это мета-валюта между забегами.</div>
+</div></div>
+
+<div id="death" class="overlay hidden"><div class="panel">
+  <h1 style="color:var(--red)">ПОГЛОЩЁН</h1>
+  <div class="tag">НАВОДНЕНИЕ ДОГНАЛО ТЕБЯ</div>
+  <div class="stats" id="deathStats"></div>
+  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД</div>
+</div></div>
+
+<div id="win" class="overlay hidden"><div class="panel">
+  <h1 style="color:var(--purple)">ВЕРШИНА ВЗЯТА</h1>
+  <div class="tag">МАЯК ДОСТИГНУТ · ГОРОД ПРОЙДЕН</div>
+  <div class="stats" id="winStats"></div>
+  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД</div>
+</div></div>
+
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

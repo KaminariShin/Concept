@@ -1,0 +1,831 @@
+/* REDLINE — вертикальное демо ядра (CONCEPT.md §5–§10)
+   Основа: FP-паркур + хват двумя руками (stamina) + Flow/REDLINE + Наводнение.
+   Палитра семантическая (§10): оранжевый=путь/зацепы, красный=угроза,
+   зелёный=чекпойнт, жёлтый=метки, пурпурный=цель/мета; фон — нейтральные
+   вариации по районам (§4). */
+import * as THREE from 'three';
+
+/* ---------- utils ---------- */
+const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
+const lerp=(a,b,t)=>a+(b-a)*t;
+const smooth=t=>t*t*(3-2*t);
+function mulberry32(seed){let s=seed>>>0;return function(){s|=0;s=(s+0x6D2B79F5)|0;let t=Math.imul(s^(s>>>15),1|s);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};}
+const el=id=>document.getElementById(id);
+
+/* ---------- palette ---------- */
+const PAL={orange:0xff7a1c,red:0xff2d2d,green:0x27d97f,yellow:0xffd23f,purple:0xa44bff};
+const REDCOL=new THREE.Color(PAL.red);
+const DISTRICTS=[
+  ['ХОЛОДНЫЙ СТАРТ',0xd6dade],
+  ['КРЕМОВЫЙ ЯРУС',0xe4ddcf],
+  ['БЕТОННЫЙ ПОЯС',0xccd0d4],
+  ['СЛОНОВАЯ КОСТЬ',0xe8e3d8],
+  ['ГРАФИТ',0xbfc3c8],
+  ['ЭМАЛЬ',0xdfe5e8],
+  ['ЖЕМЧУГ',0xdcdedc],
+  ['ТЁПЛЫЙ ПЕСОК',0xe6dbc6],
+  ['ПАСМУРНЫЙ ЯРУС',0xc8ccd0],
+  ['ПЕРЛАМУТР',0xe2e0da],
+  ['ГИПС',0xdde0e2],
+  ['КРАСНАЯ ЛИНИЯ',0xd8d2cf],
+];
+
+/* ---------- renderer / scene ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+const canvas=renderer.domElement;
+
+const scene=new THREE.Scene();
+const bgSky=new THREE.Color(0xd6dade);
+scene.background=bgSky;
+scene.fog=new THREE.Fog(0xd6dade,30,170);
+const camera=new THREE.PerspectiveCamera(78,innerWidth/innerHeight,0.08,500);
+camera.rotation.order='YXZ';
+scene.add(camera);
+
+const hemi=new THREE.HemisphereLight(0xffffff,0x8a8f94,1.05);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,0.85);sun.position.set(60,120,40);scene.add(sun);
+
+/* ---------- shared materials / geometry ---------- */
+const unitBox=new THREE.BoxGeometry(1,1,1);
+const octaGeo=new THREE.OctahedronGeometry(0.3);
+const grayMat=new THREE.MeshLambertMaterial({color:0xcfd4d9});
+const orangeMat=new THREE.MeshLambertMaterial({color:PAL.orange,emissive:PAL.orange,emissiveIntensity:0.22});
+const yellowMat=new THREE.MeshLambertMaterial({color:PAL.yellow,emissive:PAL.yellow,emissiveIntensity:0.5});
+const purpleMat=new THREE.MeshLambertMaterial({color:PAL.purple,emissive:PAL.purple,emissiveIntensity:0.8});
+
+/* ---------- flood (Наводнение, §8) ---------- */
+const floodMat=new THREE.MeshBasicMaterial({color:PAL.red,transparent:true,opacity:0.85,side:THREE.DoubleSide});
+const floodMesh=new THREE.Mesh(new THREE.PlaneGeometry(600,600),floodMat);
+floodMesh.rotation.x=-Math.PI/2;scene.add(floodMesh);
+const floodGlowMat=new THREE.MeshBasicMaterial({color:0xff5533,transparent:true,opacity:0.26,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,depthWrite:false});
+const floodGlow=new THREE.Mesh(new THREE.PlaneGeometry(600,600),floodGlowMat);
+floodGlow.rotation.x=-Math.PI/2;scene.add(floodGlow);
+
+/* ---------- world data ---------- */
+let solids=[],shards=[],pads=[],beacon=null;
+let cityGroup=null,spawnYaw=0;
+const TIERS=12;
+function addSolid(cx,cy,cz,sx,sy,sz,cat,opts={}){
+  solids.push({minx:cx-sx/2,maxx:cx+sx/2,miny:cy-sy/2,maxy:cy+sy/2,minz:cz-sz/2,maxz:cz+sz/2,cat,grab:!!opts.grab});
+}
+function spawnShard(x,y,z){
+  const m=new THREE.Mesh(octaGeo,yellowMat);
+  m.position.set(x,y,z);cityGroup.add(m);
+  shards.push({x,y,z,mesh:m,taken:false});
+}
+function buildInstanced(list,mat){
+  if(!list.length)return;
+  const im=new THREE.InstancedMesh(unitBox,mat,list.length);
+  const M=new THREE.Matrix4();
+  list.forEach((b,i)=>{M.makeScale(b[3],b[4],b[5]);M.setPosition(b[0],b[1],b[2]);im.setMatrixAt(i,M);});
+  im.instanceMatrix.needsUpdate=true;
+  cityGroup.add(im);
+}
+
+/* ---------- city generation (§7): башни + балки + лестницы уступов ---------- */
+function genCity(seed){
+  if(cityGroup){
+    scene.remove(cityGroup);
+    cityGroup.traverse(o=>{if(o.geometry&&o.geometry!==unitBox&&o.geometry!==octaGeo)o.geometry.dispose();});
+  }
+  cityGroup=new THREE.Group();scene.add(cityGroup);
+  solids=[];shards=[];pads=[];beacon=null;
+  const rng=mulberry32(seed);
+  const gray=[],orange=[];
+  const box=(l,cx,cy,cz,sx,sy,sz)=>l.push([cx,cy,cz,sx,sy,sz]);
+
+  // база
+  addSolid(0,-1,0,26,2,26,'gray');box(gray,0,-1,0,26,2,26);
+
+  const D=[[1,0],[-1,0],[0,1],[0,-1]];
+  let dir=rng()<0.5?0:2;
+  let prevC={x:0,z:0},prevHalf=13,prevTop=0;
+  for(let t=0;t<TIERS;t++){
+    if(rng()<0.45)dir=(dir+(rng()<0.5?1:3))%4;
+    const [dx,dz]=D[dir];
+    const gap=6+rng()*3;
+    const tw=8+rng()*4,th=8.5+rng()*3.5;
+    const cx=prevC.x+dx*(prevHalf+gap+tw/2);
+    const cz=prevC.z+dz*(prevHalf+gap+tw/2);
+    const top=prevTop+th;
+    // башня
+    addSolid(cx,prevTop+th/2,cz,tw,th,tw,'gray');box(gray,cx,prevTop+th/2,cz,tw,th,tw);
+    // балка от края прошлой площадки к фасаду башни (оранжевая: путь)
+    const ax=prevC.x+dx*(prevHalf-0.6),az=prevC.z+dz*(prevHalf-0.6);
+    const bx=cx-dx*(tw/2+0.15),bz=cz-dz*(tw/2+0.15);
+    const beamY=prevTop+0.4;
+    const blen=Math.hypot(bx-ax,bz-az);
+    const bmx=(ax+bx)/2,bmz=(az+bz)/2;
+    const bsx=dx!==0?blen:0.55,bsz=dz!==0?blen:0.55;
+    addSolid(bmx,beamY,bmz,bsx,0.35,bsz,'orange',{grab:true});box(orange,bmx,beamY,bmz,bsx,0.35,bsz);
+    if(rng()<0.8){const m=0.3+rng()*0.4;spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
+    // лестница уступов по фасадам
+    let ly=beamY+2.1;
+    let side=(dir+2)%4;
+    while(ly<top-1.2){
+      const off=(rng()-0.5)*(tw-3.6);
+      const [nx,nz]=D[side];
+      const fx=cx+nx*(tw/2+0.18),fz=cz+nz*(tw/2+0.18);
+      let lx,lz,sx,sz;
+      if(nx!==0){lx=fx;lz=cz+off;sx=0.45;sz=3.4;}else{lx=cx+off;lz=fz;sx=3.4;sz=0.45;}
+      addSolid(lx,ly,lz,sx,0.3,sz,'orange',{grab:true});box(orange,lx,ly,lz,sx,0.3,sz);
+      if(rng()<0.5)spawnShard(lx+nx*0.6,ly+0.75,lz+nz*0.6);
+      ly+=2.0+rng()*0.45;
+      side=(side+(rng()<0.5?1:3))%4;
+    }
+    // труба-шорткат
+    if(rng()<0.5&&th>9.5){
+      const pf=(rng()*4)|0;const [pnx,pnz]=D[pf];
+      const pfx=cx+pnx*(tw/2+0.15),pfz=cz+pnz*(tw/2+0.15);
+      const off2=(rng()-0.5)*(tw-2);
+      const px0=pnx!==0?pfx:cx+off2;
+      const pz0=pnz!==0?pfz:cz+off2;
+      const p0=beamY+2.6;
+      const plen=Math.min(top-p0-1.0,4.5+rng()*2);
+      if(plen>2){addSolid(px0,p0+plen/2,pz0,0.3,plen,0.3,'orange',{grab:true});box(orange,px0,p0+plen/2,pz0,0.3,plen,0.3);}
+    }
+    // маяк (цель) или чекпойнт
+    if(t===TIERS-1){
+      beacon={x:cx,y:top+1.6,z:cz};
+      const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,3.2,16),purpleMat);
+      pole.position.set(cx,top+1.6,cz);cityGroup.add(pole);
+      const halo=new THREE.Mesh(new THREE.CylinderGeometry(0.9,0.9,26,16,1,true),
+        new THREE.MeshBasicMaterial({color:PAL.purple,transparent:true,opacity:0.18,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
+      halo.position.set(cx,top+13,cz);cityGroup.add(halo);
+      const pl=new THREE.PointLight(PAL.purple,80,30);pl.position.set(cx,top+2.4,cz);cityGroup.add(pl);
+      addSolid(cx,top+0.08,cz,2.2,0.16,2.2,'purple');
+    }else if(t%2===1){
+      const m=new THREE.Mesh(new THREE.CylinderGeometry(0.95,0.95,0.18,24),greenMat.clone());
+      m.position.set(cx,top+0.09,cz);cityGroup.add(m);
+      pads.push({x:cx,y:top+0.09,z:cz,active:false,mesh:m});
+      addSolid(cx,top+0.09,cz,1.9,0.18,1.9,'green');
+    }
+    if(rng()<0.6)spawnShard(cx+(rng()-0.5)*tw*0.5,top+0.9,cz+(rng()-0.5)*tw*0.5);
+    if(t===0)spawnYaw=Math.atan2(-cx,-cz);
+    prevC={x:cx,z:cz};prevHalf=tw/2;prevTop=top;
+  }
+  // дальний скайлайн (декор)
+  for(let i=0;i<10;i++){
+    const a=rng()*Math.PI*2,d=55+rng()*45;
+    const sx2=14+rng()*16,sz2=14+rng()*16,h2=40+rng()*70;
+    const x0=Math.cos(a)*d,z0=Math.sin(a)*d;
+    addSolid(x0,-20+h2/2,z0,sx2,h2,sz2,'gray');box(gray,x0,-20+h2/2,z0,sx2,h2,sz2);
+  }
+  buildInstanced(gray,grayMat);
+  buildInstanced(orange,orangeMat);
+}
+
+/* ---------- player / state ---------- */
+const player={
+  pos:new THREE.Vector3(0,0.2,0),vel:new THREE.Vector3(),
+  r:0.3,h:1.8,grounded:false,coyote:0,jumpBuf:0,
+  sliding:false,vaultCd:0,
+  flow:0,flowStage:0,redline:false,
+  rt:100,rtOn:false,
+  maxH:0,dead:false,won:false,
+  hang:null,mantling:null,wallrun:null,
+};
+const hands=[
+  {st:10,grip:false,want:false,lock:0,side:-1,group:null,mat:null,gripK:0},
+  {st:10,grip:false,want:false,lock:0,side:1,group:null,mat:null,gripK:0},
+];
+const flood={y:-6,pause:2.5};
+let tier=0,started=false,paused=false,lockMode=true,everLocked=false;
+let runMarks=0,runStartTime=0,toastT=0;
+const tut={hang:false};
+const meta={marks:0,runs:0,best:0};
+try{Object.assign(meta,JSON.parse(localStorage.getItem('redline_meta')||'{}'));}catch(e){}
+function saveMeta(){try{localStorage.setItem('redline_meta',JSON.stringify(meta));}catch(e){}}
+
+const look={yaw:0,pitch:0,roll:0,bob:0};
+
+/* ---------- hands viewmodel (диэгетичный HUD: цвет рук = выносливость) ---------- */
+function buildHands(){
+  for(const h of hands){
+    const g=new THREE.Group();
+    const mat=new THREE.MeshLambertMaterial({color:0xd8cfc4});
+    const fist=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.2,0.24),mat);
+    const fore=new THREE.Mesh(new THREE.BoxGeometry(0.075,0.075,0.26),mat);
+    fore.position.set(0,-0.05,0.22);
+    g.add(fist,fore);
+    g.position.set(h.side*0.26,-0.36,-0.5);
+    g.rotation.set(-0.5,h.side*0.18,h.side*0.06);
+    camera.add(g);
+    h.group=g;h.mat=mat;
+  }
+}
+buildHands();
+
+/* ---------- input ---------- */
+const keys={};
+const flags={mantle:false,drop:false};
+addEventListener('keydown',e=>{
+  if(['Space','KeyW','KeyA','KeyS','KeyD','KeyQ','KeyR','ShiftLeft','ShiftRight'].includes(e.code))e.preventDefault();
+  if(e.repeat)return;
+  keys[e.code]=true;
+  if(e.code==='Space')player.jumpBuf=0.14;
+  if(e.code==='KeyW')flags.mantle=true;
+  if(e.code==='KeyS')flags.drop=true;
+  if(e.code==='KeyR')restart();
+  if(e.code==='Escape'&&!lockMode&&started&&!player.dead&&!player.won)togglePause();
+});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('mousedown',e=>{
+  if(!started||paused||player.dead||player.won)return;
+  if(e.button===0)hands[0].want=true;
+  if(e.button===2)hands[1].want=true;
+});
+addEventListener('mouseup',e=>{
+  if(e.button===0)hands[0].want=false;
+  if(e.button===2)hands[1].want=false;
+});
+addEventListener('mousemove',e=>{
+  if(!started||paused||player.dead)return;
+  const locked=document.pointerLockElement===canvas;
+  if(!locked&&lockMode)return;
+  look.yaw-=e.movementX*0.0022;
+  look.pitch=clamp(look.pitch-e.movementY*0.0022,-1.5,1.5);
+});
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+/* ---------- pointer lock ---------- */
+function tryLock(){
+  try{
+    const p=canvas.requestPointerLock&&canvas.requestPointerLock();
+    if(p&&p.catch)p.catch(()=>lockFail());
+  }catch(e){lockFail();}
+}
+function lockFail(){
+  if(everLocked)return;
+  lockMode=false;
+  toast('РЕЖИМ БЕЗ ЗАХВАТА КУРСОРА','камера следует за мышью — играй как есть');
+}
+document.addEventListener('pointerlockerror',lockFail);
+document.addEventListener('pointerlockchange',()=>{
+  const locked=document.pointerLockElement===canvas;
+  if(locked){everLocked=true;paused=false;hideOverlays();}
+  else if(started&&!player.dead&&!player.won){paused=true;showPause();}
+});
+
+/* ---------- overlays / flow of runs ---------- */
+function hideOverlays(){for(const id of ['start','death','win'])el(id).classList.add('hidden');}
+function showPause(){
+  hands.forEach(h=>h.want=false);
+  el('start').classList.remove('hidden');
+  el('goLbl').textContent='▶ КЛИК — ПРОДОЛЖИТЬ';
+}
+el('start').addEventListener('click',()=>{
+  if(!started)begin();else resume();
+});
+el('death').addEventListener('click',()=>restart());
+el('win').addEventListener('click',()=>restart());
+function begin(){
+  started=true;paused=false;runStartTime=performance.now();
+  tryLock();hideOverlays();
+  toast('ДЕРЖИ ЛКМ У ОРАНЖЕВОГО ЗАЦЕПА','повисни, жми W чтобы залезть · Space — динамо');
+}
+function resume(){paused=false;hideOverlays();if(lockMode)tryLock();}
+function togglePause(){if(paused)resume();else{paused=true;showPause();}}
+function restart(){
+  if(started&&!player.dead&&!player.won){meta.runs++;meta.marks+=runMarks;saveMeta();}
+  startRun((Math.random()*1e9)|0);
+  if(!started){el('start').classList.remove('hidden');return;}
+  if(lockMode&&document.pointerLockElement!==canvas)tryLock();
+}
+function statsHTML(){
+  const t=Math.max(0,Math.round((performance.now()-runStartTime)/1000));
+  return `высота: <b>${Math.round(player.maxH)} м</b> · район: <b>${tier+1}/${TIERS}</b><br>`+
+    `метки за забег: <b style="color:var(--yellow)">+${runMarks}</b> · всего: <b style="color:var(--purple)">◆ ${meta.marks}</b><br>`+
+    `время: <b>${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}</b> · забегов: <b>${meta.runs}</b> · рекорд высоты: <b>${meta.best} м</b>`;
+}
+function die(){
+  if(player.dead)return;
+  player.dead=true;
+  hands.forEach(h=>{h.grip=false;h.want=false;});
+  meta.runs++;meta.marks+=runMarks;meta.best=Math.max(meta.best,Math.round(player.maxH));saveMeta();
+  el('deathStats').innerHTML=statsHTML();
+  if(document.pointerLockElement===canvas)document.exitPointerLock();
+  setTimeout(()=>{if(player.dead)el('death').classList.remove('hidden');},1100);
+}
+function winRun(){
+  if(player.won)return;
+  player.won=true;
+  hands.forEach(h=>{h.grip=false;h.want=false;});
+  meta.runs++;meta.marks+=runMarks;meta.best=Math.max(meta.best,Math.round(player.maxH));saveMeta();
+  el('winStats').innerHTML=statsHTML();
+  if(document.pointerLockElement===canvas)document.exitPointerLock();
+  setTimeout(()=>{if(player.won)el('win').classList.remove('hidden');},900);
+}
+function startRun(seed){
+  genCity(seed);
+  runMarks=0;
+  player.pos.set(0,0.2,0);player.vel.set(0,0,0);
+  player.h=1.8;player.sliding=false;player.grounded=true;player.coyote=0;player.jumpBuf=0;player.vaultCd=0;
+  player.flow=0;player.flowStage=0;player.redline=false;
+  player.rt=100;player.rtOn=false;
+  player.maxH=0;player.dead=false;player.won=false;
+  player.hang=null;player.mantling=null;player.wallrun=null;
+  hands.forEach(h=>{h.st=10;h.grip=false;h.want=false;h.lock=0;});
+  flood.y=-6;flood.pause=2.5;
+  tier=0;applyDistrict(0,true);
+  look.yaw=spawnYaw;look.pitch=0;look.roll=0;look.bob=0;
+  el('seed').textContent=`СИД #${String(seed%100000).padStart(5,'0')} · ЗАБЕГ №${meta.runs+1}`;
+  hideOverlays();
+}
+
+/* ---------- toast ---------- */
+function toast(main,sub=''){
+  el('toast').innerHTML=main+(sub?`<br><span class="sub">${sub}</span>`:'');
+  el('toast').style.opacity=1;toastT=2.6;
+}
+function pulseMarks(){
+  const m=el('marksVal');m.style.color='#fff';
+  setTimeout(()=>m.style.color='',200);
+}
+
+/* ---------- districts (§4: нейтральные вариации фона) ---------- */
+const bgCur=new THREE.Color(DISTRICTS[0][1]),bgTgt=new THREE.Color(DISTRICTS[0][1]);
+const grayCur=new THREE.Color(0xcfd4d9),grayTgt=new THREE.Color(0xcfd4d9);
+function applyDistrict(i,instant=false){
+  const [name,hex]=DISTRICTS[i];
+  bgTgt.setHex(hex);
+  grayTgt.setHex(hex).multiplyScalar(0.93);
+  el('district').textContent=`РАЙОН ${i+1} · ${name}`;
+  if(instant){bgCur.copy(bgTgt);grayCur.copy(grayTgt);}
+}
+
+/* ---------- physics helpers ---------- */
+function overlap(px,py,pz,h,b){
+  return px+player.r>b.minx&&px-player.r<b.maxx&&py+h>b.miny&&py<b.maxy&&pz+player.r>b.minz&&pz-player.r<b.maxz;
+}
+function collideAxis(axis){
+  const p=player.pos,h=player.h;
+  for(const b of solids){
+    if(!overlap(p.x,p.y,p.z,h,b))continue;
+    if(axis===1){
+      if(player.vel.y<=0){p.y=b.maxy;player.vel.y=0;player.grounded=true;}
+      else{p.y=b.miny-h;player.vel.y=0;}
+    }else if(axis===0){
+      if(player.vel.x>0)p.x=b.minx-player.r-0.001;else p.x=b.maxx+player.r+0.001;
+      player.vel.x=0;
+    }else{
+      if(player.vel.z>0)p.z=b.minz-player.r-0.001;else p.z=b.maxz+player.r+0.001;
+      player.vel.z=0;
+    }
+  }
+}
+function findWall(dx,dz){
+  const p=player.pos,r=player.r,ext=0.35;
+  const minx=p.x-r+(dx<0?dx*ext:0),maxx=p.x+r+(dx>0?dx*ext:0);
+  const minz=p.z-r+(dz<0?dz*ext:0),maxz=p.z+r+(dz>0?dz*ext:0);
+  let best=null;
+  for(const b of solids){
+    if(b.cat!=='gray'&&b.cat!=='orange')continue;
+    if(b.maxy<p.y+0.8||b.miny>p.y+1.7)continue;
+    if(maxx>b.minx&&minx<b.maxx&&maxz>b.minz&&minz<b.maxz){
+      const pen=Math.min(maxx-b.minx,b.maxx-minx,maxz-b.minz,b.maxz-minz);
+      if(!best||pen>best.pen){
+        const nx=Math.abs(dx)>Math.abs(dz)?-Math.sign(dx)||-1:0;
+        const nz=nx===0?-Math.sign(dz)||-1:0;
+        best={nx,nz,pen};
+      }
+    }
+  }
+  return best;
+}
+function clampInset(v,lo,hi,i){const a=lo+i,c=hi-i;return a>c?(lo+hi)/2:clamp(v,a,c);}
+
+/* ---------- grab / hang (хват двумя руками, §5.3) ---------- */
+function findGrab(px,py,pz){
+  let best=null,bd=1e9;
+  for(const b of solids){
+    if(!b.grab)continue;
+    if(player.grounded&&b.maxy<player.pos.y+1.15)continue;
+    if(px>b.minx-0.35&&px<b.maxx+0.35&&py>b.miny-0.35&&py<b.maxy+0.35&&pz>b.minz-0.35&&pz<b.maxz+0.35){
+      const d=Math.abs(px-(b.minx+b.maxx)/2)+Math.abs(py-(b.miny+b.maxy)/2)+Math.abs(pz-(b.minz+b.maxz)/2);
+      if(d<bd){bd=d;best=b;}
+    }
+  }
+  return best?{box:best}:null;
+}
+function tryGrab(){
+  const eyeY=player.pos.y+1.62;
+  const fwdX=-Math.sin(look.yaw),fwdZ=-Math.cos(look.yaw);
+  const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+  for(let i=0;i<2;i++){
+    const h=hands[i];
+    if(!h.want||h.grip||h.lock>0)continue;
+    const px=player.pos.x+fwdX*0.58+rX*h.side*0.2;
+    const py=eyeY-0.25;
+    const pz=player.pos.z+fwdZ*0.58+rZ*h.side*0.2;
+    const c=findGrab(px,py,pz);
+    if(c){
+      if(!player.hang)engageHang(c,px,py,pz);
+      if(player.hang)h.grip=true;
+    }
+  }
+}
+function engageHang(c,px,py,pz){
+  const b=c.box,topY=b.maxy;
+  const cx=(b.minx+b.maxx)/2,cz=(b.minz+b.maxz)/2;
+  const ddx=(px-cx)/((b.maxx-b.minx)/2+1e-4),ddz=(pz-cz)/((b.maxz-b.minz)/2+1e-4);
+  let nx=0,nz=0;
+  if(Math.abs(ddx)>=Math.abs(ddz))nx=Math.sign(ddx)||1;else nz=Math.sign(ddz)||1;
+  const ledge=py>=topY-0.95;
+  const H=new THREE.Vector3();
+  const tAxis=nx!==0?'z':'x';
+  if(ledge){
+    H.y=topY;
+    if(nx>0)H.x=b.maxx-0.05;else if(nx<0)H.x=b.minx+0.05;
+    if(nz>0)H.z=b.maxz-0.05;else if(nz<0)H.z=b.minz+0.05;
+    if(tAxis==='z')H.z=clampInset(H.z,b.minz,b.maxz,0.15);else H.x=clampInset(H.x,b.minx,b.maxx,0.15);
+    player.pos.y=topY-1.5;
+    if(nx>0)player.pos.x=b.maxx+0.22;else if(nx<0)player.pos.x=b.minx-0.22;
+    if(nz>0)player.pos.z=b.maxz+0.22;else if(nz<0)player.pos.z=b.minz-0.22;
+    if(tAxis==='z')player.pos.z=H.z;else player.pos.x=H.x;
+    player.hang={box:b,topY,nx,nz,mode:'ledge',H,tAxis};
+  }else{
+    if(nx>0)H.x=b.maxx;else if(nx<0)H.x=b.minx;
+    if(nz>0)H.z=b.maxz;else if(nz<0)H.z=b.minz;
+    if(tAxis==='z')H.z=clampInset(H.z,b.minz,b.maxz,0.1);else H.x=clampInset(H.x,b.minx,b.maxx,0.1);
+    H.y=clamp(py,b.miny+0.25,b.maxy-0.05);
+    player.pos.x=H.x+nx*0.3;player.pos.z=H.z+nz*0.3;player.pos.y=H.y-1.38;
+    player.hang={box:b,topY,nx,nz,mode:'pipe',H,tAxis};
+  }
+  player.vel.set(0,0,0);
+  player.grounded=false;player.wallrun=null;player.sliding=false;player.h=1.8;
+  flags.mantle=false;
+  addFlow(1);
+  if(!tut.hang){tut.hang=true;toast('W — ЗАЛЕЗТЬ НА УСТУП','Space — динамо · A/D — смещение · S — отпустить');}
+}
+function detachHandsOnly(){for(const h of hands)h.grip=false;}
+function detachHang(){
+  const hg=player.hang;if(!hg)return;
+  detachHandsOnly();
+  player.hang=null;
+  player.vel.set(hg.nx*0.5,-1.2,hg.nz*0.5);
+}
+function startMantle(){
+  const hg=player.hang,b=hg.box;
+  const to=new THREE.Vector3();
+  to.x=clampInset(hg.H.x,b.minx,b.maxx,0.42);
+  to.z=clampInset(hg.H.z,b.minz,b.maxz,0.42);
+  to.y=b.maxy+0.02;
+  const both=hands[0].grip&&hands[1].grip;
+  player.mantling={from:player.pos.clone(),to,t:0,dur:both?0.24:0.34};
+  detachHandsOnly();
+  player.hang=null;
+}
+function hangUpdate(dt){
+  const hg=player.hang,b=hg.box;
+  let grips=0;
+  for(const h of hands){
+    if(h.grip){
+      grips++;
+      const rate=hg.mode==='pipe'?1.35:0.85;
+      h.st-=rate*dt*(player.redline?0.8:1);
+      if(h.st<=0){h.st=0;h.grip=false;h.lock=1.1;}
+    }
+  }
+  if(grips===0){detachHang();return;}
+  if(hg.mode==='pipe'&&hg.H.y>=hg.topY-0.85){
+    hg.mode='ledge';hg.H.y=hg.topY;
+    player.pos.y=hg.topY-1.5;
+  }
+  const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+  if(hg.mode==='pipe'){
+    flags.drop=false;
+    const v=(keys.KeyW?1:0)-(keys.KeyS?1:0);
+    if(v!==0){
+      hg.H.y=clamp(hg.H.y+v*1.1*dt,b.miny+0.25,b.maxy-0.05);
+      addFlow(1.5*dt);
+    }
+  }else{
+    const inp=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+    if(inp!==0){
+      const sA=hg.tAxis==='x'?(Math.sign(rX)||1):(Math.sign(rZ)||1);
+      const delta=inp*sA*1.5*dt;
+      if(hg.tAxis==='x')hg.H.x=clampInset(hg.H.x+delta,b.minx,b.maxx,0.15);
+      else hg.H.z=clampInset(hg.H.z+delta,b.minz,b.maxz,0.15);
+      addFlow(1.5*dt);
+    }
+    if(flags.mantle){flags.mantle=false;startMantle();return;}
+    if(flags.drop){flags.drop=false;detachHang();return;}
+  }
+  if(player.jumpBuf>0){
+    player.jumpBuf=0;
+    const n={x:hg.nx,z:hg.nz};
+    detachHandsOnly();
+    player.hang=null;
+    player.vel.set(n.x*2.2,10.5,n.z*2.2);
+    addFlow(6);
+    return;
+  }
+  if(hg.mode==='pipe'){
+    player.pos.x=hg.H.x+hg.nx*0.3;
+    player.pos.z=hg.H.z+hg.nz*0.3;
+    player.pos.y=hg.H.y-1.38;
+  }else{
+    if(hg.nx>0)player.pos.x=b.maxx+0.22;else if(hg.nx<0)player.pos.x=b.minx-0.22;
+    if(hg.nz>0)player.pos.z=b.maxz+0.22;else if(hg.nz<0)player.pos.z=b.minz-0.22;
+    if(hg.tAxis==='x')player.pos.x=hg.H.x;else player.pos.z=hg.H.z;
+  }
+  player.vel.set(0,0,0);
+}
+
+/* ---------- wall-run ---------- */
+function updateWallrun(dt){
+  const fwdX=-Math.sin(look.yaw),fwdZ=-Math.cos(look.yaw);
+  const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+  const hsp=Math.hypot(player.vel.x,player.vel.z);
+  const fwd=keys.KeyW;
+  if(player.wallrun){
+    const wr=player.wallrun;
+    wr.t-=dt;
+    const still=findWall(-wr.nx,-wr.nz);
+    if(wr.t<=0||!still||!fwd||hsp<3.5||player.grounded){
+      player.wallrun=null;look.rollT=0;return;
+    }
+    let tx=0,tz=0;
+    if(wr.nx!==0){const s=player.vel.z!==0?Math.sign(player.vel.z):(fwdZ>0?1:-1);tz=s;}
+    else{const s=player.vel.x!==0?Math.sign(player.vel.x):(fwdX>0?1:-1);tx=s;}
+    wr.tx=tx;wr.tz=tz;
+    const sp=Math.max(hsp,7.6*(1+player.flow/100*0.22));
+    player.vel.x=tx*sp-wr.nx*0.35;
+    player.vel.z=tz*sp-wr.nz*0.35;
+    player.grounded=false;
+    look.rollT=(wr.nx*rX+wr.nz*rZ)>0?-0.2:0.2;
+  }else if(!player.grounded&&fwd&&hsp>4.5&&player.vel.y<3.5){
+    for(const d of [[fwdX,fwdZ],[rX,rZ],[-rX,-rZ]]){
+      const hit=findWall(d[0],d[1]);
+      if(hit){
+        player.wallrun={nx:hit.nx,nz:hit.nz,t:1.7,tx:0,tz:0};
+        player.vel.y=Math.min(player.vel.y,1.2);
+        break;
+      }
+    }
+    look.rollT=0;
+  }else{
+    look.rollT=0;
+  }
+}
+
+/* ---------- slide / vault ---------- */
+function startSlide(){
+  player.sliding=true;player.h=0.95;
+  const hs=Math.hypot(player.vel.x,player.vel.z)||1;
+  const bx=player.vel.x/hs,bz=player.vel.z/hs;
+  const target=Math.min(13,hs+3.4);
+  player.vel.x=bx*target;player.vel.z=bz*target;
+  addFlow(3);
+}
+function canStand(){
+  const p=player.pos;
+  for(const b of solids){
+    if(p.x+player.r>b.minx&&p.x-player.r<b.maxx&&p.z+player.r>b.minz&&p.z-player.r<b.maxz&&
+       p.y+1.8>b.miny+0.02&&p.y+0.95<b.maxy-0.02)return false;
+  }
+  return true;
+}
+function tryVault(wx,wz,hsp){
+  const px=player.pos.x+wx*0.7,pz=player.pos.z+wz*0.7,py=player.pos.y;
+  for(const b of solids){
+    const top=b.maxy;
+    if(top>py+0.3&&top<py+1.25&&px+player.r>b.minx&&px-player.r<b.maxx&&pz+player.r>b.minz&&pz-player.r<b.maxz){
+      player.vel.y=7.2;
+      player.vel.x=wx*Math.max(hsp,6.2);
+      player.vel.z=wz*Math.max(hsp,6.2);
+      player.grounded=false;player.vaultCd=0.55;addFlow(2);
+      return;
+    }
+  }
+}
+
+/* ---------- Flow (§5.2) ---------- */
+function addFlow(x){player.flow=clamp(player.flow+x,0,100);}
+function flowTick(dt,hsp){
+  if(player.wallrun)addFlow(9*dt);
+  else if(player.sliding)addFlow(6*dt);
+  else if(player.grounded){
+    if(hsp>6)addFlow(5.5*dt);
+    else if(hsp<2.5)player.flow=Math.max(0,player.flow-10*dt);
+  }else player.flow=Math.max(0,player.flow-1.2*dt);
+  const st=Math.min(4,Math.floor(player.flow/25));
+  if(st>player.flowStage){
+    const push=st===4?7:2.5;
+    flood.y-=push;flood.pause=Math.max(flood.pause,0.4);
+    toast(st===4?'REDLINE':'ПОРОГ FLOW '+st*25,'наводнение отброшено на '+push+' м');
+  }
+  player.flowStage=st;
+  player.redline=player.flow>=99;
+}
+
+/* ---------- physics step ---------- */
+function physics(dt){
+  if(player.mantling){
+    const m=player.mantling;
+    m.t+=dt;
+    const k=smooth(clamp(m.t/m.dur,0,1));
+    player.pos.lerpVectors(m.from,m.to,k);
+    if(m.t>=m.dur){
+      player.pos.copy(m.to);player.vel.set(0,0,0);
+      player.grounded=true;player.mantling=null;addFlow(4);
+    }
+    return;
+  }
+  for(const h of hands){if(h.lock>0)h.lock-=dt;}
+  if(player.hang){hangUpdate(dt);return;}
+  tryGrab();
+  if(player.hang){player.vel.set(0,0,0);return;}
+  updateWallrun(dt);
+  const fwdX=-Math.sin(look.yaw),fwdZ=-Math.cos(look.yaw);
+  const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+  let wx=0,wz=0;
+  if(keys.KeyW){wx+=fwdX;wz+=fwdZ;}
+  if(keys.KeyS){wx-=fwdX;wz-=fwdZ;}
+  if(keys.KeyD){wx+=rX;wz+=rZ;}
+  if(keys.KeyA){wx-=rX;wz-=rZ;}
+  const wl=Math.hypot(wx,wz);if(wl>0){wx/=wl;wz/=wl;}
+  const hsp=Math.hypot(player.vel.x,player.vel.z);
+  const maxS=8.2*(1+player.flow/100*0.22);
+  const shift=keys.ShiftLeft||keys.ShiftRight;
+  if(!player.sliding&&shift&&player.grounded&&hsp>5&&wl>0)startSlide();
+  if(player.sliding&&(!shift||Math.hypot(player.vel.x,player.vel.z)<4.5)){
+    if(canStand()){player.sliding=false;player.h=1.8;}
+  }
+  if(player.grounded){
+    if(player.sliding){
+      const f=Math.max(0,1-1.5*dt);player.vel.x*=f;player.vel.z*=f;
+    }else if(wl>0){
+      player.vel.x+=wx*46*dt;player.vel.z+=wz*46*dt;
+      const hs2=Math.hypot(player.vel.x,player.vel.z);
+      if(hs2>maxS){player.vel.x*=maxS/hs2;player.vel.z*=maxS/hs2;}
+    }else{
+      const f=Math.max(0,1-10*dt);player.vel.x*=f;player.vel.z*=f;
+    }
+  }else if(wl>0){
+    player.vel.x+=wx*14*dt;player.vel.z+=wz*14*dt;
+    const hs2=Math.hypot(player.vel.x,player.vel.z);
+    const cap=Math.max(maxS,hs2);
+    if(hs2>cap){player.vel.x*=cap/hs2;player.vel.z*=cap/hs2;}
+  }
+  if(player.wallrun){
+    player.vel.y=Math.max(player.vel.y-5*dt,-2.2);
+    if(player.vel.y>1.4)player.vel.y=1.4;
+  }else{
+    player.vel.y-=24*dt;
+    if(player.vel.y<-28)player.vel.y=-28;
+  }
+  player.jumpBuf-=dt;player.coyote-=dt;
+  if(player.jumpBuf>0&&(player.grounded||player.coyote>0)){
+    if(player.wallrun){
+      const wr=player.wallrun;
+      const sp=Math.max(Math.hypot(player.vel.x,player.vel.z),7.5);
+      player.vel.x=(wr.tx||0)*sp+wr.nx*4.2;
+      player.vel.z=(wr.tz||0)*sp+wr.nz*4.2;
+      player.vel.y=7.8;player.wallrun=null;look.rollT=0;addFlow(3);
+    }else{
+      player.vel.y=8.8;
+      if(player.sliding){player.sliding=false;player.h=1.8;}
+    }
+    player.grounded=false;player.coyote=0;player.jumpBuf=0;
+  }
+  player.grounded=false;
+  player.pos.x+=player.vel.x*dt;collideAxis(0);
+  player.pos.z+=player.vel.z*dt;collideAxis(2);
+  player.pos.y+=player.vel.y*dt;collideAxis(1);
+  if(player.grounded)player.coyote=0.12;
+  player.vaultCd-=dt;
+  if(player.grounded&&!player.sliding&&wl>0&&player.vaultCd<=0)tryVault(wx,wz,hsp);
+  flowTick(dt,hsp);
+  player.maxH=Math.max(player.maxH,player.pos.y);
+}
+
+/* ---------- per-frame sim (Наводнение, чекпойнты, метки, районы) ---------- */
+function frameSim(sdt,now){
+  if(flood.pause>0)flood.pause-=sdt;
+  else flood.y+=(1.0+tier*0.05+(flood.y<player.pos.y-42?2.2:0))*sdt;
+  if(player.pos.y+0.25<flood.y)die();
+  const nt=clamp(Math.floor(Math.max(0,player.pos.y)/10),0,DISTRICTS.length-1);
+  if(nt!==tier){
+    tier=nt;applyDistrict(tier);
+    toast('РАЙОН '+(tier+1)+' · '+DISTRICTS[tier][0],tier===1?'подсказка: удерживай Q — Reaction Time':'');
+  }
+  for(const pd of pads){
+    if(pd.active)continue;
+    if(Math.hypot(player.pos.x-pd.x,player.pos.z-pd.z)<1.5&&Math.abs(player.pos.y-pd.y)<1.6){
+      pd.active=true;
+      pd.mesh.material.emissiveIntensity=1.5;
+      pd.mesh.material.color.setHex(0x7dffc0);
+      flood.y=Math.min(flood.y,pd.y-5);flood.pause=4;
+      addFlow(6);
+      toast('ЧЕКПОЙНТ','наводнение отброшено вниз');
+    }
+  }
+  for(const s of shards){
+    if(s.taken)continue;
+    s.mesh.rotation.y+=2*sdt;
+    s.mesh.position.y=s.y+Math.sin(now*0.002+s.x)*0.1;
+    if(Math.hypot(player.pos.x-s.x,(player.pos.y+0.9)-s.y,player.pos.z-s.z)<1.4){
+      s.taken=true;s.mesh.visible=false;runMarks++;addFlow(4);pulseMarks();
+    }
+  }
+  if(beacon&&!player.won){
+    if(Math.hypot(player.pos.x-beacon.x,(player.pos.y+0.9)-beacon.y,player.pos.z-beacon.z)<2.6)winRun();
+  }
+}
+
+/* ---------- visuals per frame ---------- */
+look.rollT=0;
+function visualFrame(dt,now){
+  const p=player.pos;
+  const eye=player.sliding?0.85:1.62;
+  const hsp=Math.hypot(player.vel.x,player.vel.z);
+  if(player.grounded&&hsp>0.5&&!player.sliding)look.bob+=dt*hsp*1.7;
+  const bobA=Math.min(1,hsp/8);
+  const bobY=Math.sin(look.bob*2)*0.035*bobA;
+  const rollT=player.wallrun?look.rollT:(player.sliding?0.1:0);
+  look.roll=lerp(look.roll,rollT,1-Math.exp(-8*dt));
+  camera.position.set(p.x,p.y+eye+bobY,p.z);
+  camera.rotation.set(look.pitch,look.yaw,look.roll);
+  const fovT=78+Math.min(1,hsp/10)*5+(player.redline?8:0)+(player.rtOn?4:0);
+  camera.fov=lerp(camera.fov,fovT,1-Math.exp(-6*dt));
+  camera.updateProjectionMatrix();
+  // палитра: фон/туман к району, туман краснеет у Наводнения
+  const prox=clamp(1-(p.y-flood.y)/12,0,1);
+  bgCur.lerp(bgTgt,1-Math.exp(-1.5*dt));
+  grayCur.lerp(grayTgt,1-Math.exp(-1.5*dt));
+  grayMat.color.copy(grayCur);
+  bgSky.copy(bgCur).lerp(REDCOL,prox*0.3);
+  scene.fog.color.copy(bgCur).lerp(REDCOL,prox*0.55);
+  // Наводнение
+  floodMesh.position.y=flood.y;
+  floodGlow.position.y=flood.y+0.3;
+  floodMat.opacity=0.8+0.06*Math.sin(now*0.002);
+  orangeMat.emissiveIntensity=0.22+(player.flow/100)*1.1;
+  // руки
+  for(const h of hands){
+    h.gripK=lerp(h.gripK,h.grip?1:0,1-Math.exp(-10*dt));
+    const g=h.gripK;
+    const sh=h.st<3.5?(3.5-h.st)*0.012:0;
+    const t=now/1000;
+    h.group.position.set(
+      h.side*lerp(0.26,0.14,g)+Math.sin(t*37+h.side*3)*sh,
+      lerp(-0.36,-0.12,g)+Math.sin(t*41)*sh*1.4+bobY*0.5,
+      lerp(-0.5,-0.44,g));
+    h.group.rotation.x=lerp(-0.5,-1.15,g)+Math.sin(look.bob*2)*0.03;
+    h.group.rotation.y=h.side*lerp(0.18,0.05,g);
+    h.mat.color.setHex(0xd8cfc4).lerp(REDCOL,1-h.st/10);
+    h.mat.emissive.setHex(0xff0000);
+    h.mat.emissiveIntensity=h.lock>0?(Math.sin(t*30)>0?0.5:0):0;
+  }
+  // HUD
+  el('height').textContent=Math.max(0,Math.round(p.y))+' м';
+  el('marksVal').textContent='◆ '+(meta.marks+runMarks);
+  el('flow').style.height=player.flow+'%';
+  el('rt').style.width=player.rt+'%';
+  el('rt').style.background=player.rtOn?'#fff':'#cfd4d9';
+  el('redline-lbl').style.opacity=player.redline?1:0;
+  const fd=Math.max(0,p.y-flood.y);
+  el('flood').textContent='НАВОДНЕНИЕ '+Math.round(fd)+' м';
+  el('flood').style.opacity=fd<6?(0.55+0.45*Math.sin(now/120)):0.9;
+  el('vig').style.boxShadow=`inset 0 0 140px ${40+60*prox}px rgba(255,45,45,${0.12+0.5*prox+(player.dead?0.55:0)})`;
+  el('edge').style.boxShadow=player.redline?'inset 0 0 120px 24px rgba(255,122,28,.4)':'inset 0 0 120px 20px rgba(255,122,28,0)';
+  if(toastT>0){toastT-=dt;if(toastT<=0)el('toast').style.opacity=0;}
+}
+
+/* ---------- main loop ---------- */
+let last=performance.now();
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min(0.05,(now-last)/1000);last=now;
+  const playing=started&&!paused&&!player.dead&&!player.won;
+  if(playing){
+    // Reaction Time (Q): замедление времени (§10)
+    const wantRT=(keys.KeyQ||false)&&player.rt>1;
+    if(wantRT&&!player.rtOn)player.rtOn=true;
+    if(player.rtOn){
+      player.rt-=42*dt;
+      if(player.rt<=0||!keys.KeyQ){player.rtOn=false;player.rt=Math.max(0,player.rt);}
+    }else player.rt=Math.min(100,player.rt+16*dt);
+    const ts=player.rtOn?0.35:1;
+    const sdt=dt*ts;
+    const sub=3,h=sdt/sub;
+    for(let i=0;i<sub;i++)physics(h);
+    frameSim(sdt,now);
+  }
+  if(player.dead&&!player.won)player.pos.y-=0.8*dt;
+  visualFrame(dt,now);
+  renderer.render(scene,camera);
+}
+
+/* ---------- boot ---------- */
+startRun((Math.random()*1e9)|0);
+requestAnimationFrame(frame);
