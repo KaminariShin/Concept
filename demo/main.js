@@ -310,7 +310,7 @@ function begin(){
   started=true;paused=false;runStartTime=performance.now();
   try{window.focus();}catch(e){}
   tryLock();hideOverlays();
-  toast('БЕГИ ВПЕРЁД К ОРАНЖЕВОЙ БАЛКЕ','хватать можно ЛЮБУЮ грань: ЛКМ/ПКМ · в подвисе W — залезть, Space — динамо');
+  toast('СМОТРИ НА СТЕНУ И ДЕРЖИ ЛКМ/ПКМ','рука сама схватит холд под прицелом · W тянет тело вверх');
 }
 function resume(){paused=false;hideOverlays();if(lockMode)tryLock();}
 function togglePause(){if(paused)resume();else{paused=true;showPause();}}
@@ -463,20 +463,41 @@ function anchorOnBox(b,px,py,pz){
     else{a.nz=Math.sign(dz)||a.nz;a.nx=0;}
   }
   a.box=b;a.topY=b.maxy;
-  a.atTop=a.p.y>=b.maxy-0.03;
+  a.atTop=!!a.top||a.p.y>=b.maxy-0.35;
   return a;
 }
+function rayHit(ox,oy,oz,dx,dy,dz,maxD){
+  // ближайшая грань по лучу прицела (slab-тест по AABB)
+  let best=null,bt=maxD;
+  for(const b of solids){
+    if(b.maxy<1.0)continue;
+    let tmin=0,tmax=maxD,ok=true;
+    const axes=[[ox,dx,b.minx,b.maxx],[oy,dy,b.miny,b.maxy],[oz,dz,b.minz,b.maxz]];
+    for(const [o,d,lo,hi] of axes){
+      if(Math.abs(d)<1e-9){if(o<lo||o>hi){ok=false;break;}continue;}
+      let t1=(lo-o)/d,t2=(hi-o)/d;
+      if(t1>t2){const tmp=t1;t1=t2;t2=tmp;}
+      if(t1>tmin)tmin=t1;
+      if(t2<tmax)tmax=t2;
+      if(tmin>tmax){ok=false;break;}
+    }
+    if(ok&&tmin>=0.05&&tmin<bt){bt=tmin;best=b;}
+  }
+  return best?{box:best,x:ox+dx*bt,y:oy+dy*bt,z:oz+dz*bt,t:bt}:null;
+}
 function tryGrab(){
-  const fwdX=-Math.sin(look.yaw),fwdZ=-Math.cos(look.yaw);
+  // WK: кнопка «готовит» руку; рука сама хватает холд, который проходит
+  // под прицелом в радиусе вытянутой руки (лучи глаз ± смещение кистей)
+  const cp=Math.cos(look.pitch);
+  const dx=-Math.sin(look.yaw)*cp,dy=Math.sin(look.pitch),dz=-Math.cos(look.yaw)*cp;
   const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+  const ex=player.pos.x,ey=player.pos.y+1.62,ez=player.pos.z;
   for(let i=0;i<2;i++){
     const h=hands[i];
     if(!h.want||h.grip||h.lock>0)continue;
-    const px=player.pos.x+fwdX*0.65+rX*h.side*0.2;
-    const py=player.pos.y+1.25; // точка кисти: грудь, чуть ниже глаз
-    const pz=player.pos.z+fwdZ*0.65+rZ*h.side*0.2;
-    const c=findGrab(px,py,pz);
-    if(c)engageHand(i,c.box,px,py,pz);
+    const hit=rayHit(ex+rX*h.side*0.2,ey-0.08,ez+rZ*h.side*0.2,dx,dy,dz,2.6);
+    if(hit&&!(player.grounded&&hit.box.maxy<player.pos.y+1.15))
+      engageHand(i,hit.box,hit.x,hit.y,hit.z);
   }
 }
 function engageHand(i,b,px,py,pz){
@@ -488,7 +509,7 @@ function engageHand(i,b,px,py,pz){
   player.grounded=false;player.wallrun=null;player.sliding=false;player.h=1.8;
   flags.mantle=false;
   addFlow(1);
-  if(!tut.hang){tut.hang=true;toast('W — ЗАЛЕЗТЬ (СТЕНА ТОЖЕ ДЕРЖИТ)','Space — динамо · A/D — смещение · S — отпустить');}
+  if(!tut.hang){tut.hang=true;toast('W — ТЕЛО ВВЕРХ К ХОЛДУ · S — ВНИЗ','Space — grab-jump вверх · отпустил кнопку — отпустил руку');}
 }
 function detachHandsOnly(){for(const h of hands){h.grip=false;h.anchor=null;}}
 function detachHang(voluntary){
@@ -509,68 +530,59 @@ function startMantle(h){
   player.hang=null;
 }
 function hangUpdate(dt){
-  if(flags.drop){flags.drop=false;detachHang(true);return;}
   // отпущенная кнопка = отпущенная рука (как в WK)
   for(const h of hands)if(h.grip&&!h.want){h.grip=false;h.anchor=null;}
-  tryGrab(); // вторая рука может взяться в любой момент, пока висим
+  tryGrab(); // готовые руки сами хватают холды под прицелом — и в полёте, и в подвисе
   let actives=hands.filter(h=>h.grip&&h.anchor);
   if(!actives.length){detachHang(false);return;}
   const hg=player.hang;hg.nx=actives[0].anchor.nx;hg.nz=actives[0].anchor.nz;
-  const climbIn=keys.KeyW?1:0;
-  const inp=(keys.KeyD?1:0)-(keys.KeyA?1:0);
-  const moving=climbIn||inp!==0;
-  const speed=2.6*(actives.length===2?1:0.65); // две руки = быстрый темп
-  let grips=0;
-  for(const h of hands){
-    if(h.grip){
-      grips++;
-      // WK: движение жжёт стамину, статичный вис почти бесплатен — можно передохнуть
-      h.st-=(moving?1.5:0.25)*dt*(player.redline?0.8:1);
-      if(h.st<=0){h.st=0;h.grip=false;h.anchor=null;h.lock=1.1;}
-    }
+  const iz=(keys.KeyW?1:0)-(keys.KeyS?1:0);
+  const ix=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  // WK-стамины: 1/с суммарно на используемые руки (при двух — по 0.5 каждой)
+  const drain=(actives.length===2?0.5:1.0)*dt*(player.redline?0.8:1);
+  for(const h of actives){
+    h.st-=drain;
+    if(h.st<=0){h.st=0;h.grip=false;h.anchor=null;h.lock=1.0;}
   }
   actives=hands.filter(h=>h.grip&&h.anchor);
   if(!actives.length){detachHang(false);return;}
-  flags.mantle=false;
-  // рука на верхней грани + W = залаз наверх
-  if(climbIn){
-    const topHand=actives.find(h=>h.anchor.atTop);
-    if(topHand){startMantle(topHand);return;}
+  flags.mantle=false;flags.drop=false;
+  // рука у верхней грани + тело подтянулось вплотную + W = залезание наверх
+  if(keys.KeyW){
+    const th=actives.find(h=>h.anchor.atTop&&player.pos.distanceTo(h.anchor.p)<1.25);
+    if(th){startMantle(th);return;}
   }
+  // grab-jump (Space): отпустить руки и прыгнуть вверх к следующему холду;
+  // цена — 1 стамины суммарно на использованные руки, рука блокируется на 0.25с
   if(player.jumpBuf>0){
     player.jumpBuf=0;
-    const n={x:actives[0].anchor.nx,z:actives[0].anchor.nz};
-    detachHandsOnly();
-    player.hang=null;
-    player.vel.set(n.x*2.4,11.5,n.z*2.4);
+    const used=actives.slice();
+    const cost=1/used.length;
+    let nx=0,nz=0;for(const h of used){nx+=h.anchor.nx;nz+=h.anchor.nz;}
+    detachHandsOnly();player.hang=null;
+    for(const h of used){h.st=Math.max(0,h.st-cost);h.lock=h.st<=0?1.0:0.25;}
+    const nl=Math.hypot(nx,nz)||1;
+    player.vel.set(nx/nl*1.0,10.2,nz/nl*1.0);
     addFlow(7);
     return;
   }
-  // движение якорей: W — вверх по грани, A/D — вдоль грани
+  if(iz||ix)addFlow(3*dt);
+  // WK leverage: WASD двигает ТЕЛО вокруг неподвижных холдов (в радиусе вытянутой руки)
+  const fwdX=-Math.sin(look.yaw),fwdZ=-Math.cos(look.yaw);
   const rX=Math.cos(look.yaw),rZ=-Math.sin(look.yaw);
+  const des=new THREE.Vector3(),cen=new THREE.Vector3();
   for(const h of actives){
-    const a=h.anchor,b=a.box;
-    if(climbIn&&!a.atTop){
-      a.p.y=Math.min(a.p.y+speed*dt,b.maxy);
-      if(a.p.y>=b.maxy-0.001)a.atTop=true;
-    }
-    if(inp!==0){
-      if(a.top){
-        a.p.x=clampInset(a.p.x+inp*(Math.sign(rX)||1)*speed*dt,b.minx,b.maxx,0.12);
-        a.p.z=clampInset(a.p.z+inp*(Math.sign(rZ)||1)*speed*dt,b.minz,b.maxz,0.12);
-      }else if(a.nz===0){
-        a.p.z=clampInset(a.p.z+inp*(Math.sign(rZ)||1)*speed*dt,b.minz,b.maxz,0.12);
-      }else{
-        a.p.x=clampInset(a.p.x+inp*(Math.sign(rX)||1)*speed*dt,b.minx,b.maxx,0.12);
-      }
-    }
+    des.x+=h.anchor.p.x+h.off.x;des.y+=h.anchor.p.y+h.off.y;des.z+=h.anchor.p.z+h.off.z;
+    cen.x+=h.anchor.p.x;cen.y+=h.anchor.p.y;cen.z+=h.anchor.p.z;
   }
-  if(moving)addFlow(3*dt);
-  // позиция игрока: среднее (якорь+офсет) активных рук — плавно, без телепортов
-  const des=new THREE.Vector3();
-  for(const h of actives){des.x+=h.anchor.p.x+h.off.x;des.y+=h.anchor.p.y+h.off.y;des.z+=h.anchor.p.z+h.off.z;}
-  des.multiplyScalar(1/actives.length);
-  player.pos.lerp(des,1-Math.exp(-18*dt));
+  des.multiplyScalar(1/actives.length);cen.multiplyScalar(1/actives.length);
+  des.x+=rX*ix*0.95+fwdX*iz*0.55;
+  des.z+=rZ*ix*0.95+fwdZ*iz*0.55;
+  des.y+=iz*0.9;
+  const vx=des.x-cen.x,vy=des.y-cen.y,vz=des.z-cen.z;
+  const vl=Math.hypot(vx,vy,vz),maxR=2.05;
+  if(vl>maxR){des.x=cen.x+vx/vl*maxR;des.y=cen.y+vy/vl*maxR;des.z=cen.z+vz/vl*maxR;}
+  player.pos.lerp(des,1-Math.exp(-14*dt));
   player.vel.set(0,0,0);
 }
 
@@ -674,7 +686,7 @@ function physics(dt){
     }
     return;
   }
-  for(const h of hands){if(h.lock>0)h.lock-=dt;}
+  for(const h of hands){if(h.lock>0)h.lock-=dt;else if(!h.grip)h.st=Math.min(10,h.st+0.9*dt);}
   if(player.hang){hangUpdate(dt);return;}
   tryGrab();
   if(player.hang){player.vel.set(0,0,0);return;}
@@ -883,7 +895,7 @@ function frame(viaTick){
       else{
         idleT+=dt;
         if(idleT>6&&!idleHinted){idleHinted=true;
-          toast('WASD — БЕГ · ЛКМ/ПКМ — ХВАТ ЗА ЛЮБУЮ ГРАНЬ','Space — прыжок/динамо · Shift — подкат · Q — Reaction Time');}
+          toast('WASD — БЕГ · ЛКМ/ПКМ У ПРИЦЕЛА — ХВАТ','Space — прыжок/grab-jump · Shift — подкат · Q — Reaction Time');}
       }
       // Reaction Time (Q): замедление времени (§10)
       const wantRT=(keys.KeyQ||false)&&player.rt>1;
