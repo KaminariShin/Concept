@@ -31,6 +31,7 @@
   #rt{height:100%;width:100%;background:#cfd4d9}
   #toast{left:50%;top:16%;transform:translateX(-50%);font-size:15px;letter-spacing:3px;color:#fff;opacity:0;transition:opacity .4s;text-align:center;white-space:pre-line}
   #toast .sub{font-size:11px;letter-spacing:1px;color:#bbb}
+  #diag{right:10px;bottom:8px;font-size:10px;color:#9aa0a8;letter-spacing:0;text-align:right}
   #vig{inset:0}
   #edge{inset:0;transition:box-shadow .25s}
   .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(12,13,15,.86);backdrop-filter:blur(6px);z-index:10}
@@ -54,7 +55,7 @@
 <div id="vig" class="hud"></div>
 <div id="edge" class="hud"></div>
 <div id="dot" class="hud"></div>
-<div id="top" class="hud"><b id="height">0 м</b><br><span id="district">—</span></div>
+<div id="top" class="hud"><b id="height">0 м</b><br><span id="district">—</span><br><span id="timer" style="color:#fff">⏱ 0:00.0</span></div>
 <div id="marks" class="hud"><span class="lbl">МЕТКИ</span><br><span id="marksVal">◆ 0</span></div>
 <div id="seed" class="hud"></div>
 <div id="flood" class="hud">НАВОДНЕНИЕ 12 м</div>
@@ -64,6 +65,7 @@
 <div id="redline-lbl" class="hud">REDLINE</div>
 <div id="rtwrap" class="hud"><div id="rt"></div></div>
 <div id="toast" class="hud"></div>
+<div id="diag" class="hud"></div>
 
 <div id="start" class="overlay"><div class="panel">
   <h1>RED<span>LINE</span></h1>
@@ -71,7 +73,6 @@
   <div class="legend">
     <span><i style="background:var(--orange)"></i>путь и зацепы</span>
     <span><i style="background:var(--red)"></i>угроза</span>
-    <span><i style="background:var(--green)"></i>чекпойнт</span>
     <span><i style="background:var(--yellow)"></i>метки</span>
     <span><i style="background:var(--purple)"></i>цель / мета</span>
   </div>
@@ -79,31 +80,40 @@
     <b>WASD</b><span>бег</span>
     <b>Мышь</b><span>обзор</span>
     <b>ЛКМ / ПКМ</b><span>удерживать — хват левой / правой рукой (оранжевое)</span>
-    <b>W</b><span>в подвисе на уступе — залезть · A/D — смещаться · S — отпустить</span>
-    <b>Space</b><span>прыжок · в подвисе — динамо вверх</span>
-    <b>Shift</b><span>подкат</span>
+    <b>W/S</b><span>в подвисе — тело вверх/вниз вокруг холда · у верхней грани W залезает наверх</span>
+    <b>ЛКМ/ПКМ</b><span>держать = рука готова схватить холд под прицелом · отпустил кнопку — отпустил руку</span>
+    <b>Space</b><span>прыжок · стена — пружина: отскок и прыжок с воллрана ускоряют · с перекладины — рывок · в подвисе — grab-jump</span>
+    <b>Стена на скорости</b><span>влететь в стену с W на скорости — взбегание, чем быстрее, тем выше</span>
+    <b>Shift</b><span>подкат · держи Shift и прыгай точно в касание земли — цепочка разгоняет (slide-hop)</span>
+    <b>Space у стены</b><span>в воздухе — отскок от стены</span>
     <b>Q</b><span>удерживать — Reaction Time (замедление)</span>
     <b>R</b><span>новый забег (новый город)</span>
+    <b>T</b><span>тот же город заново — гонка с призраком рекорда</span>
   </div>
-  <div style="font-size:12px;color:#aaa;line-height:1.7">Наводнение поднимается — красная линия не щадит. Держи поток движений: на порогах Flow (25/50/75/100) Наводнение отбрасывается вниз, на 100 открывается REDLINE. Усталость рук: хват двумя руками быстрее, отпускай руки на отдых.</div>
+  <div style="font-size:12px;color:#aaa;line-height:1.7">Наводнение идёт красной стеной за тобой — не отставай. Держи поток движений: на порогах Flow (25/50/75/100) Наводнение отбрасывается назад, на 100 открывается REDLINE. Усталость рук: хват двумя руками быстрее, отпускай руки на отдых. Падаешь с высоты на скорости — тело само перекатится и сохранит скорость.</div>
   <div class="go" id="goLbl">▶ КЛИК — НАЧАТЬ ЗАБЕГ</div>
-  <div class="note">Нужны клавиатура и мышь. Метки не сгорают при смерти — это мета-валюта между забегами.</div>
+  <div class="note">Нужны клавиатура и мышь. Метки не сгорают при смерти — это мета-валюта между забегами.<br>Если после старта ничего не реагирует — кликни по игровому полю: фокус и захват курсора запросятся заново.</div>
 </div></div>
 
 <div id="death" class="overlay hidden"><div class="panel">
   <h1 style="color:var(--red)">ПОГЛОЩЁН</h1>
   <div class="tag">НАВОДНЕНИЕ ДОГНАЛО ТЕБЯ</div>
   <div class="stats" id="deathStats"></div>
-  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД</div>
+  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД · T — ТОТ ЖЕ ГОРОД (ПРИЗРАК)</div>
 </div></div>
 
 <div id="win" class="overlay hidden"><div class="panel">
   <h1 style="color:var(--purple)">ВЕРШИНА ВЗЯТА</h1>
   <div class="tag">МАЯК ДОСТИГНУТ · ГОРОД ПРОЙДЕН</div>
   <div class="stats" id="winStats"></div>
-  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД</div>
+  <div class="go">▶ КЛИК / R — НОВЫЙ ГОРОД · T — ТОТ ЖЕ ГОРОД (ПРИЗРАК)</div>
 </div></div>
 
+<script>
+  // клики по стартовому меню до загрузки основного модуля не должны теряться
+  window.__wantStart=false;
+  document.getElementById('start').addEventListener('click',function(){window.__wantStart=true;});
+</script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 <script type="module" src="./main.js"></script>
 </body>
