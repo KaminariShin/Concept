@@ -68,7 +68,7 @@ floodGlow.rotation.x=-Math.PI/2;scene.add(floodGlow);
 /* ---------- world data ---------- */
 let solids=[],shards=[],pads=[],beacon=null;
 let cityGroup=null,spawnYaw=0;
-const TIERS=12;
+const TIERS=16;
 function addSolid(cx,cy,cz,sx,sy,sz,cat,opts={}){
   solids.push({minx:cx-sx/2,maxx:cx+sx/2,miny:cy-sy/2,maxy:cy+sy/2,minz:cz-sz/2,maxz:cz+sz/2,cat,grab:!!opts.grab,bar:!!opts.bar});
 }
@@ -99,7 +99,7 @@ function genCity(seed){
   const box=(l,cx,cy,cz,sx,sy,sz)=>l.push([cx,cy,cz,sx,sy,sz]);
 
   // база
-  addSolid(0,-1,0,26,2,26,'gray');box(gray,0,-1,0,26,2,26);
+  addSolid(0,-1,0,44,2,44,'gray');box(gray,0,-1,0,44,2,44);
 
   const D=[[1,0],[-1,0],[0,1],[0,-1]];
   let dir=rng()<0.5?0:2;
@@ -108,23 +108,24 @@ function genCity(seed){
     if(rng()<0.45)dir=(dir+(rng()<0.5?1:3))%4;
     let [dx,dz]=D[dir];
     let zone='facade';
-    if(t>0){const zr=rng();zone=zr<0.2?'shaft':zr<0.46?'swing':zr<0.7?'drop':zr<0.88?'bridge':'facade';}
-    let gap=t===0?3.5:6+rng()*3;
-    const tw=8+rng()*4;
-    let th=8.5+rng()*3.5;
-    if(zone==='shaft'){gap=3.4;th=6+rng()*2;}
-    else if(zone==='swing'){gap=8+rng()*3;th=5+rng()*2.5;}
-    else if(zone==='drop'){gap=9+rng()*3;th=-(5+rng()*4);if(prevTop+th<1.2)th=1.2-prevTop;}
-    else if(zone==='bridge'){gap=9+rng()*3;th=rng()*1.5;}
-    else{gap=7+rng()*4;th=6+rng()*3;}
+    if(t>0){const zr=rng();zone=zr<0.06?'shaft':zr<0.16?'swing':zr<0.42?'drop':zr<0.64?'bridge':zr<0.88?'runway':'facade';}
+    let gap=t===0?4:12+rng()*5;
+    const tw=11+rng()*6;
+    let th=7+rng()*3;
+    if(zone==='shaft'){gap=4+rng();th=7+rng()*3;}
+    else if(zone==='swing'){gap=13+rng()*5;th=4+rng()*3;}
+    else if(zone==='drop'){gap=12+rng()*6;th=-(8+rng()*7);if(prevTop+th<3)th=3-prevTop;}
+    else if(zone==='bridge'){gap=14+rng()*8;th=-1+rng()*3;}
+    else if(zone==='runway'){gap=12+rng()*5;th=-(2+rng()*2);}
+    else{gap=10+rng()*5;th=5+rng()*4;}
     let cx=prevC.x+dx*(prevHalf+gap+tw/2);
     let cz=prevC.z+dz*(prevHalf+gap+tw/2);
     const top=prevTop+th;
     // валидация: цепочка не должна заворачиваться в себя — иначе поздние башни
     // встают поверх ранних разрывов/swing-перекладин (бары в бетоне)
-    for(let tries=0;tries<5;tries++){
+    for(let tries=0;tries<8;tries++){
       const clash=solids.some(b=>{
-        if(b.maxy<top-14||b.miny>top)return false;
+        if(b.maxy<top-26||b.miny>top)return false;
         return cx-tw/2<b.maxx-0.3&&cx+tw/2>b.minx+0.3&&cz-tw/2<b.maxz-0.3&&cz+tw/2>b.minz+0.3;
       });
       if(!clash)break;
@@ -133,7 +134,7 @@ function genCity(seed){
       cz=prevC.z+dz*(prevHalf+gap+tw/2);
     }
     // башня
-    addSolid(cx,top-7,cz,tw,14,tw,'gray');box(gray,cx,top-7,cz,tw,14,tw); // башня уходит вниз — drop-зонам можно быть ниже
+    addSolid(cx,top-13,cz,tw,26,tw,'gray');box(gray,cx,top-13,cz,tw,26,tw); // башня уходит вниз — drop-зонам можно быть ниже
     // wallrun-полоса на грани к прошлой башне — паркурный маршрут наверх без хвата
     if(rng()<0.5&&t>0&&zone==='facade'){
       const offP=(rng()-0.5)*(tw-4);
@@ -148,18 +149,18 @@ function genCity(seed){
       }
     }
     const beamY=prevTop+0.4;
-    if(zone!=='swing'&&zone!=='drop'){
+    if(zone!=='swing'&&zone!=='drop'&&zone!=='runway'){
     // балка от края прошлой площадки к фасаду башни (оранжевая: путь)
     const ax=prevC.x+dx*(prevHalf-0.6),az=prevC.z+dz*(prevHalf-0.6);
     const bx=cx-dx*(tw/2+0.15),bz=cz-dz*(tw/2+0.15);
     const blen=Math.hypot(bx-ax,bz-az);
     const bmx=(ax+bx)/2,bmz=(az+bz)/2;
-    const bsx=dx!==0?blen:(t===0?0.9:0.55),bsz=dz!==0?blen:(t===0?0.9:0.55);
-    addSolid(bmx,beamY,bmz,bsx,0.35,bsz,'orange',{grab:true});box(orange,bmx,beamY,bmz,bsx,0.35,bsz);
+    const bsx=dx!==0?blen:(t===0?1.6:1.3),bsz=dz!==0?blen:(t===0?1.6:1.3);
+    addSolid(bmx,beamY,bmz,bsx,0.45,bsz,'orange',{grab:true});box(orange,bmx,beamY,bmz,bsx,0.45,bsz);
     if(t===0){for(const m of [0.3,0.5,0.7])spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
     else if(rng()<0.8){const m=0.3+rng()*0.4;spawnShard(ax+(bx-ax)*m,beamY+0.6,az+(bz-az)*m);}
     }
-    if(zone==='facade'||zone==='swing'){
+    if(zone==='facade'||zone==='runway'){
     let ly=beamY+1.55;
     let side=(dir+2)%4;
     while(ly<top-1.2){
@@ -167,12 +168,24 @@ function genCity(seed){
       const [nx,nz]=D[side];
       const fx=cx+nx*(tw/2+0.18),fz=cz+nz*(tw/2+0.18);
       let lx,lz,sx,sz;
-      if(nx!==0){lx=fx;lz=cz+off;sx=0.45;sz=3.4;}else{lx=cx+off;lz=fz;sx=3.4;sz=0.45;}
+      if(nx!==0){lx=fx;lz=cz+off;sx=0.5;sz=5;}else{lx=cx+off;lz=fz;sx=5;sz=0.5;}
       addSolid(lx,ly,lz,sx,0.3,sz,'orange',{grab:true});box(orange,lx,ly,lz,sx,0.3,sz);
       if(rng()<0.5)spawnShard(lx+nx*0.6,ly+0.75,lz+nz*0.6);
-      ly+=1.25+rng()*0.3; // прыгабельные ступени: вверх можно паркуром, хват — быстрее
+      ly+=1.05+rng()*0.25; // ступени под vault: вверх можно паркуром, хват — быстрее
       side=(side+(rng()<0.5?1:3))%4;
     }
+    }
+    if(zone==='facade'){
+      // крупные террасы-ступени на грани к прошлой башне: подъём бегом/vault, не только рукой
+      let sy2=beamY+1.15,alt=0;
+      while(sy2<top-1.0){
+        const off3=(alt%2?-1:1)*tw*0.16;
+        let hx3,hz3,hsx3,hsz3;
+        if(dx!==0){hx3=cx-dx*(tw/2+0.8);hz3=cz+off3;hsx3=1.7;hsz3=tw*0.55;}
+        else{hx3=cx+off3;hz3=cz-dz*(tw/2+0.8);hsx3=tw*0.55;hsz3=1.7;}
+        addSolid(hx3,sy2,hz3,hsx3,0.4,hsz3,'orange');box(orange,hx3,sy2,hz3,hsx3,0.4,hsz3);
+        sy2+=1.15;alt++;
+      }
     }
     // зоны: shaft (воллджампы), swing (перекладины), drop (падение с перекатом)
     if(zone==='shaft'){
@@ -193,21 +206,43 @@ function genCity(seed){
     }
     if(zone==='swing'){
       const Esx=prevC.x+dx*prevHalf,Esz=prevC.z+dz*prevHalf,Efx=cx-dx*(tw/2),Efz=cz-dz*(tw/2);
-      const nb=2+((rng()*2)|0);
+      const nb=Math.max(3,Math.round(gap/3.2));
       for(let bi=0;bi<nb;bi++){
         const f=(bi+1)/(nb+1);
-        const bx3=Esx+(Efx-Esx)*f,bz3=Esz+(Efz-Esz)*f,by3=beamY+2.4-bi*0.55;
-        const bsx3=dx!==0?0.18:3.6,bsz3=dz!==0?0.18:3.6;
-        addSolid(bx3,by3,bz3,bsx3,0.18,bsz3,'orange',{grab:true,bar:true});
-        box(orange,bx3,by3,bz3,bsx3,0.18,bsz3);
+        const bx3=Esx+(Efx-Esx)*f,bz3=Esz+(Efz-Esz)*f,by3=beamY+2.7-bi*0.4;
+        const bsx3=dx!==0?0.22:5.2,bsz3=dz!==0?0.22:5.2;
+        addSolid(bx3,by3,bz3,bsx3,0.22,bsz3,'orange',{grab:true,bar:true});
+        box(orange,bx3,by3,bz3,bsx3,0.22,bsz3);
         spawnShard(bx3,by3-0.7,bz3);
+      }
+      spawnShard(Efx-dx*1.5,beamY+3.6,Efz-dz*1.5); // метка за чистую swing-линию
+      // страховка: островок посреди пролёта + панель на посадочной грани (медленный маршрут)
+      const msx3=(Esx+Efx)/2,msz3=(Esz+Efz)/2;
+      addSolid(msx3,beamY-5,msz3,4.5,10,4.5,'gray');box(gray,msx3,beamY-5,msz3,4.5,10,4.5);
+      const swTop=top-1.2,swBot=beamY-0.5,swPh=swTop-swBot;
+      if(swPh>2){
+        if(dx!==0){addSolid(cx-dx*(tw/2+0.18),(swTop+swBot)/2,cz,0.35,swPh,tw*0.6,'orange',{grab:true});box(orange,cx-dx*(tw/2+0.18),(swTop+swBot)/2,cz,0.35,swPh,tw*0.6);}
+        else{addSolid(cx,(swTop+swBot)/2,cz-dz*(tw/2+0.18),tw*0.6,swPh,0.35,'orange',{grab:true});box(orange,cx,(swTop+swBot)/2,cz-dz*(tw/2+0.18),tw*0.6,swPh,0.35);}
       }
     }
     if(zone==='bridge'){
       // островок посреди разрыва: страховка при падении с балки + метка
       const mx5=(prevC.x+dx*prevHalf+cx-dx*(tw/2))/2,mz5=(prevC.z+dz*prevHalf+cz-dz*(tw/2))/2;
-      addSolid(mx5,beamY-3,mz5,3,6.8,3,'gray');box(gray,mx5,beamY-3,mz5,3,6.8,3);
+      addSolid(mx5,beamY-5,mz5,4.5,10,4.5,'gray');box(gray,mx5,beamY-5,mz5,4.5,10,4.5);
       spawnShard(mx5,beamY+1.1,mz5);
+    }
+    if(zone==='runway'){
+      const Esx=prevC.x+dx*prevHalf,Esz=prevC.z+dz*prevHalf,Efx=cx-dx*(tw/2),Efz=cz-dz*(tw/2);
+      const deckY=Math.min(prevTop,top)-2.2;
+      const mx6=(Esx+Efx)/2,mz6=(Esz+Efz)/2,bl6=Math.hypot(Efx-Esx,Efz-Esz);
+      addSolid(mx6,deckY,mz6,dx!==0?bl6:1.4,0.4,dx!==0?1.4:bl6,'orange',{grab:true});
+      box(orange,mx6,deckY,mz6,dx!==0?bl6:1.4,0.4,dx!==0?1.4:bl6);
+      spawnShard(mx6,deckY+1.2,mz6);
+      const rwTop=top-1.0,rwBot=deckY-0.4,rwPh=rwTop-rwBot;
+      if(rwPh>2){
+        if(dx!==0){addSolid(cx-dx*(tw/2+0.18),(rwTop+rwBot)/2,cz,0.35,rwPh,tw*0.6,'orange',{grab:true});box(orange,cx-dx*(tw/2+0.18),(rwTop+rwBot)/2,cz,0.35,rwPh,tw*0.6);}
+        else{addSolid(cx,(rwTop+rwBot)/2,cz-dz*(tw/2+0.18),tw*0.6,rwPh,0.35,'orange',{grab:true});box(orange,cx,(rwTop+rwBot)/2,cz-dz*(tw/2+0.18),tw*0.6,rwPh,0.35);}
+      }
     }
     if(zone==='drop'){
       const Esx=prevC.x+dx*prevHalf,Esz=prevC.z+dz*prevHalf,Efx=cx-dx*(tw/2),Efz=cz-dz*(tw/2);
@@ -242,9 +277,9 @@ function genCity(seed){
       beacon={x:cx,y:top+1.6,z:cz};
       const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,3.2,16),purpleMat);
       pole.position.set(cx,top+1.6,cz);cityGroup.add(pole);
-      const halo=new THREE.Mesh(new THREE.CylinderGeometry(0.9,0.9,26,16,1,true),
+      const halo=new THREE.Mesh(new THREE.CylinderGeometry(0.9,0.9,42,16,1,true),
         new THREE.MeshBasicMaterial({color:PAL.purple,transparent:true,opacity:0.18,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
-      halo.position.set(cx,top+13,cz);cityGroup.add(halo);
+      halo.position.set(cx,top+21,cz);cityGroup.add(halo);
       const pl=new THREE.PointLight(PAL.purple,80,30);pl.position.set(cx,top+2.4,cz);cityGroup.add(pl);
       addSolid(cx,top+0.08,cz,2.2,0.16,2.2,'purple');
     }else if(t%2===1){
@@ -258,9 +293,9 @@ function genCity(seed){
     prevC={x:cx,z:cz};prevHalf=tw/2;prevTop=top;
   }
   // дальний скайлайн (декор)
-  for(let i=0;i<10;i++){
-    const a=rng()*Math.PI*2,d=55+rng()*45;
-    const sx2=14+rng()*16,sz2=14+rng()*16,h2=40+rng()*70;
+  for(let i=0;i<14;i++){
+    const a=rng()*Math.PI*2,d=80+rng()*85;
+    const sx2=20+rng()*24,sz2=20+rng()*24,h2=55+rng()*95;
     const x0=Math.cos(a)*d,z0=Math.sin(a)*d;
     addSolid(x0,-20+h2/2,z0,sx2,h2,sz2,'gray');box(gray,x0,-20+h2/2,z0,sx2,h2,sz2);
   }
@@ -748,7 +783,7 @@ function hangUpdate(dt){
     let nx=0,nz=0;for(const h of used){nx+=h.anchor.nx;nz+=h.anchor.nz;}
     detachHandsOnly();player.hang=null;
     for(const h of used){h.st=Math.max(0,h.st-cost);h.lock=h.st<=0?1.0:0.25;}
-    if(swinging){player.vel.y+=2.5;} // отрыв с раскачки: дуга + вверх
+    if(swinging){player.vel.y+=2.5;const sh6=Math.hypot(player.vel.x,player.vel.z);if(sh6>2){const ns6=Math.min(22,sh6*1.18+0.8);player.vel.x*=ns6/sh6;player.vel.z*=ns6/sh6;}} // отрыв с раскачки: дуга + рывок
     else{const nl=Math.hypot(nx,nz)||1;player.vel.set(nx/nl*1.0,10.2,nz/nl*1.0);}
     addFlow(7);
     return;
@@ -1082,7 +1117,7 @@ function frameSim(sdt,now){
   if(flood.pause>0)flood.pause-=sdt;
   else{
     const fdPre=(player.pos.x-flood.p.x)*flood.n.x+(player.pos.y-flood.p.y)*flood.n.y+(player.pos.z-flood.p.z)*flood.n.z;
-    let sp=2.7+tier*0.22;
+    let sp=2.9+tier*0.24;
     if(fdPre>42)sp*=2.1;
     flood.p.x+=flood.n.x*sp*sdt;
     flood.p.y+=flood.n.y*sp*sdt;
