@@ -1,7 +1,7 @@
 /* REDLINE — вертикальное демо ядра (CONCEPT.md §5–§10)
    Основа: FP-паркур + хват двумя руками (stamina) + Flow/REDLINE + Наводнение.
    Палитра семантическая (§10): оранжевый=путь/зацепы, красный=угроза,
-   зелёный=чекпойнт, жёлтый=метки, пурпурный=цель/мета; фон — нейтральные
+   зелёный=дружелюбное/резерв, жёлтый=метки, пурпурный=цель/мета; фон — нейтральные
    вариации по районам (§4). */
 import * as THREE from 'three';
 
@@ -66,7 +66,7 @@ const floodGlow=new THREE.Mesh(new THREE.PlaneGeometry(600,600),floodGlowMat);
 floodGlow.rotation.x=-Math.PI/2;scene.add(floodGlow);
 
 /* ---------- world data ---------- */
-let solids=[],shards=[],pads=[],beacon=null;
+let solids=[],shards=[],beacon=null;
 let cityGroup=null,spawnYaw=0;
 const TIERS=16;
 function addSolid(cx,cy,cz,sx,sy,sz,cat,opts={}){
@@ -93,7 +93,7 @@ function genCity(seed){
     cityGroup.traverse(o=>{if(o.geometry&&o.geometry!==unitBox&&o.geometry!==octaGeo)o.geometry.dispose();});
   }
   cityGroup=new THREE.Group();scene.add(cityGroup);
-  solids=[];shards=[];pads=[];beacon=null;
+  solids=[];shards=[];beacon=null;
   const rng=mulberry32(seed);
   const gray=[],orange=[];
   const box=(l,cx,cy,cz,sx,sy,sz)=>l.push([cx,cy,cz,sx,sy,sz]);
@@ -272,7 +272,7 @@ function genCity(seed){
       addSolid(pox,top+ph2/2,poz,ps,ph2,ps,'gray');box(gray,pox,top+ph2/2,poz,ps,ph2,ps);
       if(rng()<0.5)spawnShard(pox,top+ph2+0.7,poz);
     }
-    // маяк (цель) или чекпойнт
+    // маяк (цель)
     if(t===TIERS-1){
       beacon={x:cx,y:top+1.6,z:cz};
       const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,3.2,16),purpleMat);
@@ -282,11 +282,6 @@ function genCity(seed){
       halo.position.set(cx,top+21,cz);cityGroup.add(halo);
       const pl=new THREE.PointLight(PAL.purple,80,30);pl.position.set(cx,top+2.4,cz);cityGroup.add(pl);
       addSolid(cx,top+0.08,cz,2.2,0.16,2.2,'purple');
-    }else if(t%2===1){
-      const m=new THREE.Mesh(new THREE.CylinderGeometry(0.95,0.95,0.18,24),greenMat.clone());
-      m.position.set(cx,top+0.09,cz);cityGroup.add(m);
-      pads.push({x:cx,y:top+0.09,z:cz,active:false,mesh:m});
-      addSolid(cx,top+0.09,cz,1.9,0.18,1.9,'green');
     }
     if(rng()<0.6)spawnShard(cx+(rng()-0.5)*tw*0.5,top+0.9,cz+(rng()-0.5)*tw*0.5);
     if(t===0)spawnYaw=Math.atan2(-cx,-cz);
@@ -1110,14 +1105,14 @@ function physics(dt){
   player.maxH=Math.max(player.maxH,player.pos.y);
 }
 
-/* ---------- per-frame sim (Наводнение, чекпойнты, метки, районы) ---------- */
+/* ---------- per-frame sim (Наводнение, метки, районы, призрак) ---------- */
 function frameSim(sdt,now){
   // фиксированная диагональная плоскость монотонно идёт снизу-сзади вверх к финишу;
   // виляния и «возвраты» маршрута её не разворачивают — она всегда давит к маяку
   if(flood.pause>0)flood.pause-=sdt;
   else{
     const fdPre=(player.pos.x-flood.p.x)*flood.n.x+(player.pos.y-flood.p.y)*flood.n.y+(player.pos.z-flood.p.z)*flood.n.z;
-    let sp=2.9+tier*0.24;
+    let sp=2.65+tier*0.22; // без чекпойнтов: темп чуть мягче, отброс — только порогами Flow
     if(fdPre>42)sp*=2.1;
     flood.p.x+=flood.n.x*sp*sdt;
     flood.p.y+=flood.n.y*sp*sdt;
@@ -1129,27 +1124,6 @@ function frameSim(sdt,now){
   if(nt!==tier){
     tier=nt;applyDistrict(tier);
     toast('РАЙОН '+(tier+1)+' · '+DISTRICTS[tier][0],tier===1?'подсказка: удерживай Q — Reaction Time':'');
-  }
-  let padIdx=0;
-  for(const pd of pads){
-    const myPad=padIdx++;
-    if(pd.active)continue;
-    if(Math.hypot(player.pos.x-pd.x,player.pos.z-pd.z)<1.5&&Math.abs(player.pos.y-pd.y)<1.6){
-      pd.active=true;
-      pd.mesh.material.emissiveIntensity=1.5;
-      pd.mesh.material.color.setHex(0x7dffc0);
-      const pdAhead=(pd.x-flood.p.x)*flood.n.x+(pd.y-flood.p.y)*flood.n.y+(pd.z-flood.p.z)*flood.n.z;
-      if(pdAhead<7){flood.p.x-=flood.n.x*(7-pdAhead);flood.p.y-=flood.n.y*(7-pdAhead);flood.p.z-=flood.n.z*(7-pdAhead);}
-      flood.pause=3;
-      addFlow(6);
-      ghostSplits.push(+runTime.toFixed(2));
-      let splitTxt='наводнение отброшено вниз';
-      if(ghostData&&ghostData.splits&&ghostData.splits[myPad]!==undefined){
-        const d=runTime-ghostData.splits[myPad];
-        splitTxt=(d<=0?'сплит −':'+')+Math.abs(d).toFixed(1)+' к призраку';
-      }
-      toast('ЧЕКПОЙНТ',splitTxt);
-    }
   }
   for(const s of shards){
     if(s.taken)continue;
