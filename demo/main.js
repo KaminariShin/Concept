@@ -592,14 +592,22 @@ function collideAxis(axis){
     }
     if(!overlap(p.x,p.y,p.z,h,b))continue;
     if(axis===1){
-      if(player.vel.y<=0){p.y=b.maxy;player.vel.y=0;player.grounded=true;}
-      else{p.y=b.miny-h;player.vel.y=0;}
+      const eUp=b.maxy-p.y,eDn=(p.y+h)-b.miny;
+      if(player.vel.y<=0){
+        if(eDn<eUp-0.3)p.y=b.miny-h; // тело вошло сбоку снизу — выход вниз, не телепорт на крышу
+        else{p.y=b.maxy;player.vel.y=0;player.grounded=true;}
+      }else{
+        if(eUp<eDn-0.3)p.y=b.maxy;
+        else{p.y=b.miny-h;player.vel.y=0;}
+      }
     }else if(axis===0){
-      if(player.vel.x>0)p.x=b.minx-player.r-0.001;else p.x=b.maxx+player.r+0.001;
-      player.vel.x=0;
+      const eMin=(p.x+player.r)-b.minx,eMax=b.maxx-(p.x-player.r);
+      if(player.vel.x>0){if(eMax<eMin-0.3)p.x=b.maxx+player.r+0.001;else{p.x=b.minx-player.r-0.001;player.vel.x=0;}}
+      else{if(eMin<eMax-0.3)p.x=b.minx-player.r-0.001;else{p.x=b.maxx+player.r+0.001;if(player.vel.x<0)player.vel.x=0;}}
     }else{
-      if(player.vel.z>0)p.z=b.minz-player.r-0.001;else p.z=b.maxz+player.r+0.001;
-      player.vel.z=0;
+      const eMin=(p.z+player.r)-b.minz,eMax=b.maxz-(p.z-player.r);
+      if(player.vel.z>0){if(eMax<eMin-0.3)p.z=b.maxz+player.r+0.001;else{p.z=b.minz-player.r-0.001;player.vel.z=0;}}
+      else{if(eMin<eMax-0.3)p.z=b.minz-player.r-0.001;else{p.z=b.maxz+player.r+0.001;if(player.vel.z<0)player.vel.z=0;}}
     }
   }
 }
@@ -612,10 +620,14 @@ function findWall(dx,dz){
     if(b.bar||(b.cat!=='gray'&&b.cat!=='orange'))continue;
     if(b.maxy<p.y+0.8||b.miny>p.y+1.7)continue;
     if(maxx>b.minx&&minx<b.maxx&&maxz>b.minz&&minz<b.maxz){
-      const pen=Math.min(maxx-b.minx,b.maxx-minx,maxz-b.minz,b.maxz-minz);
+      const penX=Math.min(maxx-b.minx,b.maxx-minx),penZ=Math.min(maxz-b.minz,b.maxz-minz);
+      const pen=Math.min(penX,penZ);
       if(!best||pen>best.pen){
-        const nx=Math.abs(dx)>Math.abs(dz)?-Math.sign(dx)||-1:0;
-        const nz=nx===0?-Math.sign(dz)||-1:0;
+        // нормаль — грань с меньшим проникновением, знак — сторона игрока:
+        // у угла зонд направления даёт чужую грань, и climb телепортил на другой конец башни
+        let nx=0,nz=0;
+        if(penX<=penZ)nx=p.x>=(b.minx+b.maxx)/2?1:-1;
+        else nz=p.z>=(b.minz+b.maxz)/2?1:-1;
         best={nx,nz,pen,box:b};
       }
     }
@@ -868,7 +880,8 @@ function updateWallrun(dt){
     const hspNow=Math.hypot(player.vel.x,player.vel.z);
     if(hspNow>=6.5){
       const hit=findWall(fwdX,fwdZ);
-      if(hit&&hit.box){
+      const intoW=hit?-(player.vel.x*hit.nx+player.vel.z*hit.nz):0;
+      if(hit&&hit.box&&intoW>1.0){
         player.climb={box:hit.box,nx:hit.nx,nz:hit.nz,speed:Math.min(7.4,2.2+hspNow*0.45)};
         addFlow(2);noiseHit(0.3,0.06);shake=Math.min(1,shake+0.25);
         updateClimb(dt);
@@ -883,7 +896,7 @@ function updateWallrun(dt){
     const wr=player.wallrun;
     wr.t-=dt;
     const still=findWall(-wr.nx,-wr.nz);
-    if(wr.t<=0||!still||!fwd||hsp<3.5||player.grounded){
+    if(wr.t<=0||!still||still.box!==wr.box||still.nx!==wr.nx||still.nz!==wr.nz||!fwd||hsp<3.5||player.grounded){
       player.wallrun=null;look.rollT=0;return;
     }
     let tx=0,tz=0;
@@ -899,7 +912,7 @@ function updateWallrun(dt){
     for(const d of [[fwdX,fwdZ],[rX,rZ],[-rX,-rZ]]){
       const hit=findWall(d[0],d[1]);
       if(hit){
-        player.wallrun={nx:hit.nx,nz:hit.nz,t:1.7,tx:0,tz:0};
+        player.wallrun={nx:hit.nx,nz:hit.nz,t:1.7,tx:0,tz:0,box:hit.box};
         player.vel.y=Math.min(player.vel.y,1.2);
         break;
       }
