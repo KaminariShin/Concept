@@ -13,68 +13,15 @@
 
 <div class="panel top">
   <h1>РАЙОН · ЗАПИСАННЫЙ ФОРМАТ</h1>
-  <div class="sub">6 зданий от 8 до 13 этажей · подъём 26 → 42 м · слои перемешаны, а не полосами</div>
+  <div class="panel top">
+  <h1>РАЙОН · ЗАПИСАННЫЙ ФОРМАТ</h1>
+  <div class="sub">6 чанков-массивов · в каждом 4–5 домов от 6 до 14 этажей · крыши 18 → 42 м</div>
   <div class="legend">
-    <span class="dot" style="background:#ff7a1c"></span><span><b>1 · крыши</b> — основной путь: крыши разной высоты вплотную и с просветами, переправы досками</span>
-    <span class="dot" style="background:#8fd0c8"></span><span><b>2 · леса и быт</b> — строительные леса на фасадах, настилы, бельевые верёвки, кондиционеры</span>
-    <span class="dot" style="background:#7fd4ff"></span><span><b>3 · техника</b> — краны, подвесные площадки, огрызки лесов на крышах</span>
-    <span class="dot" style="background:#ff5a3c"></span><span><b>0 · фасады и промежутки</b> — стены между домами; туда падать смертельно, красные кольца — провалы</span>
+    <span class="dot" style="background:#ff7a1c"></span><span><b>1 · крыши</b> — основной путь: дома вплотную и с просветами, переправы досками</span>
+    <span class="dot" style="background:#8fd0c8"></span><span><b>2 · леса на домах</b> — настилы и перила, приставленные к фасадам, сетки</span>
+    <span class="dot" style="background:#7fd4ff"></span><span><b>3 · техника</b> — краны с подвесными площадками, огрызки лесов на крышах</span>
+    <span class="dot" style="background:#ff6a45"></span><span><b>0 · фасады и промежутки</b> — уступы на стенах, трубы между домами, провалы (красные кольца)</span>
   </div>
-  <div class="note">Город: здания вплотную и с просветами, недострой, леса на фасадах, техника сверху. Слои — это типы поверхностей, вплетённые друг в друга: крыши, леса, краны и фасады. Белая капсула — игрок, для масштаба.</div>
+  <div class="note">Чанк — это не дом, а массив домов разного размера. Леса стоят на домах, а не между ними. Оранжевая линия — маршрут уровня 1, от крыши к крыше через переправы.</div>
 </div>
 
-<div class="panel ctrl">
-  <button id="auto" class="on">Вращение</button>
-  <button id="reset">Сброс камеры</button>
-  <a href="./hybrid.html"><button>Вариант из обсуждения →</button></a>
-</div>
-
-<script>
-  // Любая ошибка видна на странице, а не превращается в чёрный экран.
-  window.addEventListener('error', (e) => {
-    const el = document.createElement('div');
-    el.className = 'panel top';
-    el.style.cssText = 'left:auto;right:18px;top:16px;color:#ff2d2d;max-width:420px;white-space:pre-wrap';
-    el.textContent = 'ОШИБКА: ' + (e.message || e.error) + '\n' + (e.filename || '') + ':' + (e.lineno || '');
-    document.body.appendChild(el);
-  });
-  window.addEventListener('unhandledrejection', (e) => {
-    const el = document.createElement('div');
-    el.className = 'panel top';
-    el.style.cssText = 'left:auto;right:18px;top:16px;color:#ff2d2d;max-width:420px;white-space:pre-wrap';
-    el.textContent = 'ОШИБКА PROMISE: ' + (e.reason && e.reason.message ? e.reason.message : e.reason);
-    document.body.appendChild(el);
-  });
-</script>
-<script type="module">
-  import { createViewer } from './lib.js?v=8';
-  import { buildRecorded } from './build.js?v=8';
-
-  let viewer;
-  try {
-    viewer = createViewer(document.getElementById('c'), {
-    target: { x: 0, y: 78, z: 0 },
-    dist: 330,
-    az: 0.75,
-    el: 0.40,
-    });
-  } catch (err) {
-    document.body.insertAdjacentHTML('beforeend',
-      '<div class="panel top" style="left:auto;right:18px;top:16px;color:#ff7a1c">WebGL недоступен: ' + err.message + '</div>');
-    throw err;
-  }
-  // target принимает объект, приводим к Vector3 внутри lib через .clone() — передаём как есть:
-  buildRecorded(viewer.scene);
-  if (typeof viewer.fitScene === 'function') viewer.fitScene();
-  viewer.start();
-
-  const autoBtn = document.getElementById('auto');
-  autoBtn.addEventListener('click', () => {
-    const next = !viewer.isAuto();
-    viewer.setAuto(next);
-    autoBtn.classList.toggle('on', next);
-  });
-  document.getElementById('reset').addEventListener('click', () => viewer.reset());
-</script>
-</body>
-</html>
