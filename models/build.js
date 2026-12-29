@@ -18,15 +18,19 @@ const MAT = {
   hub: PAL.green,
 };
 
-function stdMat(color, emissive = 0.12, opacity = 1) {
+function stdMat(color, emissive = 0.35, opacity = 1) {
+  // ВАЖНО: undefined из opts не должен превращаться в NaN —
+  // иначе emissiveIntensity = NaN и геометрия рисуется чёрной.
+  const e = typeof emissive === 'number' && isFinite(emissive) ? Math.max(emissive, 0.35) : 0.35;
+  const o = typeof opacity === 'number' && isFinite(opacity) ? opacity : 1;
   return new THREE.MeshStandardMaterial({
     color,
     roughness: 0.8,
     metalness: 0.1,
     emissive: new THREE.Color(color),
-    emissiveIntensity: Math.max(emissive, 0.35),
-    transparent: opacity < 1,
-    opacity,
+    emissiveIntensity: e,
+    transparent: o < 1,
+    opacity: o,
   });
 }
 

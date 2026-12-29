@@ -28,6 +28,23 @@
   <a href="./recorded.html"><button>← Записанный формат</button></a>
 </div>
 
+<script>
+  // Любая ошибка видна на странице, а не превращается в чёрный экран.
+  window.addEventListener('error', (e) => {
+    const el = document.createElement('div');
+    el.className = 'panel top';
+    el.style.cssText = 'left:auto;right:18px;top:16px;color:#ff2d2d;max-width:420px;white-space:pre-wrap';
+    el.textContent = 'ОШИБКА: ' + (e.message || e.error) + '\n' + (e.filename || '') + ':' + (e.lineno || '');
+    document.body.appendChild(el);
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const el = document.createElement('div');
+    el.className = 'panel top';
+    el.style.cssText = 'left:auto;right:18px;top:16px;color:#ff2d2d;max-width:420px;white-space:pre-wrap';
+    el.textContent = 'ОШИБКА PROMISE: ' + (e.reason && e.reason.message ? e.reason.message : e.reason);
+    document.body.appendChild(el);
+  });
+</script>
 <script type="module">
   import { createViewer } from './lib.js';
   import { buildHybrid } from './build.js';
