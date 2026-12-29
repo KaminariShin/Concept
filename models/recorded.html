@@ -12,7 +12,7 @@
 
 <div class="panel top">
   <h1>РАЙОН · ЗАПИСАННЫЙ ФОРМАТ</h1>
-  <div class="sub">6 чанков (4 открытых, 2 коридорных) · слои 0–3 · до 3 путей в слое</div>
+  <div class="sub">6 чанков (4 открытых, 2 коридорных) · слои 0–3 · крыши, стены, трубы, кран, провалы</div>
   <div class="legend">
     <span class="dot" style="background:#7fd4ff"></span><span><b>Слой 3 · fast</b> — верхний ярус, режет углы буфера (25% поворотов)</span>
     <span class="dot" style="background:#ff7a1c"></span><span><b>Слой 2 · base</b> — основной путь, повторяет 75% поворотов буфера</span>
@@ -20,7 +20,7 @@
     <span class="dot" style="background:#ff2d2d"></span><span><b>Слой 0 · пустота</b> — смертельное падение</span>
     <span class="dot" style="background:#27d97f"></span><span><b>Арка-хаб</b> — конец района: перк, артефакты, покупка шансов</span>
   </div>
-  <div class="note">Модель схематичная: расстояния и высоты — из спецификации, но без реальной геометрии чанков. Вращение мышью, зум колесом.</div>
+  <div class="note">Примитивы собраны по спецификации: крыши, стены с оранжевыми зацепками, трубы, кран, вентиляция, нижние крыши буфера и провалы. Белая капсула — игрок, для масштаба. Вращение мышью, зум колесом.</div>
 </div>
 
 <div class="panel ctrl">
@@ -35,7 +35,7 @@
 
   const viewer = createViewer(document.getElementById('c'), {
     target: { x: 0, y: 78, z: 0 },
-    dist: 400,
+    dist: 330,
     az: 0.75,
     el: 0.40,
   });
