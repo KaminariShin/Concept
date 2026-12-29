@@ -32,13 +32,21 @@
   import { createViewer } from './lib.js';
   import { buildHybrid } from './build.js';
 
-  const viewer = createViewer(document.getElementById('c'), {
+  let viewer;
+  try {
+    viewer = createViewer(document.getElementById('c'), {
     target: { x: 0, y: 80, z: 0 },
     dist: 380,
     az: -0.9,
     el: 0.38,
-  });
+    });
+  } catch (err) {
+    document.body.insertAdjacentHTML('beforeend',
+      '<div class="panel top" style="left:auto;right:18px;top:16px;color:#ff7a1c">WebGL недоступен: ' + err.message + '</div>');
+    throw err;
+  }
   buildHybrid(viewer.scene);
+  viewer.fitScene();
   viewer.start();
 
   const autoBtn = document.getElementById('auto');

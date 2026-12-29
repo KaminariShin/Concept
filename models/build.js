@@ -21,10 +21,10 @@ const MAT = {
 function stdMat(color, emissive = 0.12, opacity = 1) {
   return new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.85,
+    roughness: 0.8,
     metalness: 0.1,
     emissive: new THREE.Color(color),
-    emissiveIntensity: emissive,
+    emissiveIntensity: Math.max(emissive, 0.35),
     transparent: opacity < 1,
     opacity,
   });

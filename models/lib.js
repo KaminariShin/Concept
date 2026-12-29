@@ -109,6 +109,7 @@ export function label(text, color = 0xffffff, fontSize = 44) {
 export function voidGrid(y = -34, size = 520) {
   const grid = new THREE.GridHelper(size, 26, 0x5a2222, 0x2e1616);
   grid.position.y = y;
+  grid.userData.ignoreFit = true; // сетка не должна растягивать кадр
   return grid;
 }
 
@@ -119,10 +120,11 @@ export function createViewer(canvas, opts = {}) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0e1013);
-  scene.fog = new THREE.Fog(0x0e1013, 340, 1250);
+  scene.fog = new THREE.Fog(0x0e1013, 1400, 4200); // туман не должен гасить геометрию в кадре
 
   const camera = new THREE.PerspectiveCamera(48, 1, 0.5, 4000);
 
+  scene.add(new THREE.AmbientLight(0xffffff, 0.85));
   scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x191b20, 1.1));
   const key = new THREE.DirectionalLight(0xffffff, 2.0);
   key.position.set(140, 260, 90);
@@ -211,6 +213,26 @@ export function createViewer(canvas, opts = {}) {
       st.el = home.el;
       st.dist = home.dist;
       st.target.copy(home.target);
+      apply();
+    },
+    /* Подогнать камеру под содержимое — сетка пустоты игнорируется. */
+    fitScene(padding = 1.25) {
+      const box = new THREE.Box3();
+      const tmp = new THREE.Box3();
+      scene.traverse((o) => {
+        if (!o.isMesh && !o.isSprite && !o.isLine) return;
+        if (o.userData && o.userData.ignoreFit) return;
+        tmp.setFromObject(o);
+        if (!tmp.isEmpty()) box.union(tmp);
+      });
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const radius = size.length() * 0.5;
+      const fov = (camera.fov * Math.PI) / 180;
+      st.target.copy(center);
+      st.dist = Math.max(80, (radius / Math.sin(fov / 2)) * padding);
+      apply();
     },
     stop() { cancelAnimationFrame(raf); raf = 0; },
   };
