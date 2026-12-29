@@ -2,7 +2,7 @@
 // buildRecorded — записанный формат (GENERATION.md): 6 чанков, слои 0–3.
 // buildHybrid   — вариант из обсуждения (нить + свободное окружение), в документы не внесён.
 import * as THREE from 'three';
-import { PAL, tube, wireBox, ring, label, voidGrid, v3, seeded } from './lib.js';
+import { PAL, tube, wireBox, ring, label, voidGrid, v3, seeded } from './lib.js?v=6';
 
 /* ---------- материалы ---------- */
 const MAT = {

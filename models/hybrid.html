@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Cache-Control" content="no-store" />
 <title>ОТСЕЧКА — вариант из обсуждения: нить + окружение</title>
 <link rel="stylesheet" href="./styles.css" />
 <script type="importmap">{"imports":{"three":"../demo/vendor/three.module.js"}}</script>
@@ -46,8 +47,8 @@
   });
 </script>
 <script type="module">
-  import { createViewer } from './lib.js';
-  import { buildHybrid } from './build.js';
+  import { createViewer } from './lib.js?v=6';
+  import { buildHybrid } from './build.js?v=6';
 
   let viewer;
   try {
@@ -63,7 +64,7 @@
     throw err;
   }
   buildHybrid(viewer.scene);
-  viewer.fitScene();
+  if (typeof viewer.fitScene === 'function') viewer.fitScene();
   viewer.start();
 
   const autoBtn = document.getElementById('auto');

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Cache-Control" content="no-store" />
 <title>ОТСЕЧКА — район по записанному формату</title>
 <link rel="stylesheet" href="./styles.css" />
 <script type="importmap">{"imports":{"three":"../demo/vendor/three.module.js"}}</script>
@@ -47,8 +48,8 @@
   });
 </script>
 <script type="module">
-  import { createViewer } from './lib.js';
-  import { buildRecorded } from './build.js';
+  import { createViewer } from './lib.js?v=6';
+  import { buildRecorded } from './build.js?v=6';
 
   let viewer;
   try {
@@ -65,7 +66,7 @@
   }
   // target принимает объект, приводим к Vector3 внутри lib через .clone() — передаём как есть:
   buildRecorded(viewer.scene);
-  viewer.fitScene();
+  if (typeof viewer.fitScene === 'function') viewer.fitScene();
   viewer.start();
 
   const autoBtn = document.getElementById('auto');
