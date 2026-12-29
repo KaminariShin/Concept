@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ОТСЕЧКА — 3D-модели района</title>
+<link rel="stylesheet" href="./styles.css" />
+<style>
+  body { overflow: auto; padding: 48px 28px; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  .cards { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; margin-top: 22px; }
+  .card {
+    display: block; text-decoration: none; color: var(--ink);
+    border: 1px solid #2a2f36; border-radius: 12px; padding: 18px;
+    background: #14171b;
+  }
+  .card:hover { border-color: var(--orange); }
+  .card h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 1px; }
+  .card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+  .tag { display: inline-block; font-size: 10px; letter-spacing: 1px; padding: 2px 7px; border-radius: 4px; margin-bottom: 10px; }
+  .tag.doc { background: #1f2a22; color: var(--green); }
+  .tag.talk { background: #2a2618; color: var(--yellow); }
+  @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 style="font-size:20px;letter-spacing:2px">ОТСЕЧКА · 3D-МОДЕЛИ РАЙОНА</h1>
+  <div class="sub">Схематические модели, не игровая геометрия. Вращение мышью, зум колесом.</div>
+
+  <div class="cards">
+    <a class="card" href="./recorded.html">
+      <span class="tag doc">ЗАПИСАНО В ДОКУМЕНТАХ</span>
+      <h2>Район по записанному формату</h2>
+      <p>6 чанков, четыре линии, слои 0–3: base в слое 2, виляющий буфер в слое 1, fast в слое 3, пустота в слое 0. До трёх путей в слое, арка-хаб в конце.</p>
+    </a>
+    <a class="card" href="./hybrid.html">
+      <span class="tag talk">ИЗ ОБСУЖДЕНИЯ</span>
+      <h2>Нить + свободное окружение</h2>
+      <p>10 провалидированных базовых чанков как нить, вокруг них генерируется свободное окружение: слои 1 и 3, боковые пути, свои провалы. В документы не внесено.</p>
+    </a>
+  </div>
+
+  <div class="note" style="margin-top:22px">
+    Обе модели собраны по одним и тем же числам из <a href="../GENERATION.md">GENERATION.md</a>, но схематично:
+    реальные чанки будут плотнее и мельче. Разница только в том, что считается гарантией —
+    авторская разметка линий или базовая нить.
+  </div>
+</div>
+</body>
+</html>

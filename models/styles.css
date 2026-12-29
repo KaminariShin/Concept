@@ -1,0 +1,68 @@
+:root {
+  --orange: #ff7a1c;
+  --red: #ff2d2d;
+  --green: #27d97f;
+  --yellow: #ffd23f;
+  --purple: #a44bff;
+  --fast: #7fd4ff;
+  --buffer: #9aa4b0;
+  --ink: #e8e9ec;
+  --muted: #9aa0a8;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #0e1013;
+  color: var(--ink);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
+}
+canvas { display: block; width: 100vw; height: 100vh; }
+.panel {
+  position: fixed;
+  background: rgba(14, 16, 19, 0.82);
+  border: 1px solid #2a2f36;
+  border-radius: 10px;
+  padding: 14px 16px;
+  backdrop-filter: blur(6px);
+  font-size: 12px;
+  line-height: 1.55;
+  max-width: 360px;
+}
+.top {
+  left: 18px;
+  top: 16px;
+}
+h1 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  letter-spacing: 1px;
+  color: #fff;
+  font-weight: 600;
+}
+.sub { color: var(--muted); font-size: 11px; margin-bottom: 10px; }
+.legend { display: grid; grid-template-columns: 12px 1fr; gap: 5px 9px; align-items: start; }
+.dot { width: 12px; height: 12px; border-radius: 3px; margin-top: 2px; }
+.ctrl {
+  right: 18px;
+  bottom: 16px;
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+}
+button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: #1b1f25;
+  border: 1px solid #333a43;
+  border-radius: 7px;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+button:hover { background: #232830; }
+button.on { border-color: var(--orange); color: var(--orange); }
+a { color: var(--fast); }
+.note { color: var(--muted); font-size: 11px; margin-top: 8px; border-top: 1px solid #262b32; padding-top: 8px; }
+.note b { color: var(--yellow); font-weight: 500; }

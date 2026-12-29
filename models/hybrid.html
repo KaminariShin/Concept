@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ОТСЕЧКА — вариант из обсуждения: нить + окружение</title>
+<link rel="stylesheet" href="./styles.css" />
+<script type="importmap">{"imports":{"three":"../demo/vendor/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="panel top">
+  <h1>ВАРИАНТ ИЗ ОБСУЖДЕНИЯ</h1>
+  <div class="sub">Базовая нить + свободное окружение. В документы не внесён.</div>
+  <div class="legend">
+    <span class="dot" style="background:#ff7a1c"></span><span><b>Нить</b> — базовые чанки, провалидированы: район проходим всегда</span>
+    <span class="dot" style="background:#ffd23f"></span><span><b>Окружение</b> — генерируется после нити: слои 1 и 3, боковые пути, тайники</span>
+    <span class="dot" style="background:#ffd23f"></span><span><b>Кольца</b> — точки воссоединения с нитью, не реже 40 м</span>
+    <span class="dot" style="background:#ff2d2d"></span><span><b>Красное</b> — провалы в пустоту внутри свободных зон</span>
+  </div>
+  <div class="note">Если окружение не сошлось — район остаётся одной нитью. <b>Не брак, а деградация.</b></div>
+</div>
+
+<div class="panel ctrl">
+  <button id="auto" class="on">Вращение</button>
+  <button id="reset">Сброс камеры</button>
+  <a href="./recorded.html"><button>← Записанный формат</button></a>
+</div>
+
+<script type="module">
+  import { createViewer } from './lib.js';
+  import { buildHybrid } from './build.js';
+
+  const viewer = createViewer(document.getElementById('c'), {
+    target: { x: 0, y: 80, z: 0 },
+    dist: 430,
+    az: -0.9,
+    el: 0.38,
+  });
+  buildHybrid(viewer.scene);
+  viewer.start();
+
+  const autoBtn = document.getElementById('auto');
+  autoBtn.addEventListener('click', () => {
+    const next = !viewer.isAuto();
+    viewer.setAuto(next);
+    autoBtn.classList.toggle('on', next);
+  });
+  document.getElementById('reset').addEventListener('click', () => viewer.reset());
+</script>
+</body>
+</html>

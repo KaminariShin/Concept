@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ОТСЕЧКА — район по записанному формату</title>
+<link rel="stylesheet" href="./styles.css" />
+<script type="importmap">{"imports":{"three":"../demo/vendor/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="panel top">
+  <h1>РАЙОН · ЗАПИСАННЫЙ ФОРМАТ</h1>
+  <div class="sub">6 чанков (4 открытых, 2 коридорных) · слои 0–3 · до 3 путей в слое</div>
+  <div class="legend">
+    <span class="dot" style="background:#7fd4ff"></span><span><b>Слой 3 · fast</b> — верхний ярус, режет углы буфера (25% поворотов)</span>
+    <span class="dot" style="background:#ff7a1c"></span><span><b>Слой 2 · base</b> — основной путь, повторяет 75% поворотов буфера</span>
+    <span class="dot" style="background:#9aa4b0"></span><span><b>Слой 1 · буфер</b> — тоже зона забега, виляет и имеет свои риски</span>
+    <span class="dot" style="background:#ff2d2d"></span><span><b>Слой 0 · пустота</b> — смертельное падение</span>
+    <span class="dot" style="background:#27d97f"></span><span><b>Арка-хаб</b> — конец района: перк, артефакты, покупка шансов</span>
+  </div>
+  <div class="note">Модель схематичная: расстояния и высоты — из спецификации, но без реальной геометрии чанков. Вращение мышью, зум колесом.</div>
+</div>
+
+<div class="panel ctrl">
+  <button id="auto" class="on">Вращение</button>
+  <button id="reset">Сброс камеры</button>
+  <a href="./hybrid.html"><button>Вариант из обсуждения →</button></a>
+</div>
+
+<script type="module">
+  import { createViewer } from './lib.js';
+  import { buildRecorded } from './build.js';
+
+  const viewer = createViewer(document.getElementById('c'), {
+    target: { x: 0, y: 78, z: 0 },
+    dist: 400,
+    az: 0.75,
+    el: 0.40,
+  });
+  // target принимает объект, приводим к Vector3 внутри lib через .clone() — передаём как есть:
+  buildRecorded(viewer.scene);
+  viewer.start();
+
+  const autoBtn = document.getElementById('auto');
+  autoBtn.addEventListener('click', () => {
+    const next = !viewer.isAuto();
+    viewer.setAuto(next);
+    autoBtn.classList.toggle('on', next);
+  });
+  document.getElementById('reset').addEventListener('click', () => viewer.reset());
+</script>
+</body>
+</html>
