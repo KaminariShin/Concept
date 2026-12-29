@@ -13,8 +13,6 @@
 
 <div class="panel top">
   <h1>РАЙОН · ЗАПИСАННЫЙ ФОРМАТ</h1>
-  <div class="panel top">
-  <h1>РАЙОН · ЗАПИСАННЫЙ ФОРМАТ</h1>
   <div class="sub">6 чанков-массивов · в каждом 4–5 домов от 6 до 14 этажей · крыши 18 → 42 м</div>
   <div class="legend">
     <span class="dot" style="background:#ff7a1c"></span><span><b>1 · крыши</b> — основной путь: дома вплотную и с просветами, переправы досками</span>
@@ -25,3 +23,57 @@
   <div class="note">Чанк — это не дом, а массив домов разного размера. Леса стоят на домах, а не между ними. Оранжевая линия — маршрут уровня 1, от крыши к крыше через переправы.</div>
 </div>
 
+<div class="panel ctrl">
+  <button id="auto" class="on">Вращение</button>
+  <button id="reset">Сброс камеры</button>
+  <a href="./hybrid.html"><button>Вариант из обсуждения →</button></a>
+</div>
+
+<script>
+  window.addEventListener('error', (e) => {
+    const el = document.createElement('div');
+    el.className = 'panel top';
+    el.style.cssText = 'left:auto;right:18px;top:16px;color:#ff2d2d;max-width:420px;white-space:pre-wrap';
+    el.textContent = 'ОШИБКА: ' + (e.message || e.error) + '\n' + (e.filename || '') + ':' + (e.lineno || '');
+    document.body.appendChild(el);
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const el = document.createElement('div');
+    el.className = 'panel top';
+    el.style.cssText = 'left:auto;right:18px;top:16px;color:#ff2d2d;max-width:420px;white-space:pre-wrap';
+    el.textContent = 'ОШИБКА PROMISE: ' + (e.reason && e.reason.message ? e.reason.message : e.reason);
+    document.body.appendChild(el);
+  });
+</script>
+
+<script type="module">
+  import { createViewer } from './lib.js?v=10';
+  import { buildRecorded } from './build.js?v=10';
+
+  let viewer;
+  try {
+    viewer = createViewer(document.getElementById('c'), {
+      target: { x: 150, y: 26, z: 0 },
+      dist: 420,
+      az: 0.9,
+      el: 0.36,
+    });
+  } catch (err) {
+    document.body.insertAdjacentHTML('beforeend',
+      '<div class="panel top" style="left:auto;right:18px;top:16px;color:#ff7a1c">WebGL недоступен: ' + err.message + '</div>');
+    throw err;
+  }
+  buildRecorded(viewer.scene);
+  if (typeof viewer.fitScene === 'function') viewer.fitScene();
+  viewer.start();
+
+  const autoBtn = document.getElementById('auto');
+  autoBtn.addEventListener('click', () => {
+    const next = !viewer.isAuto();
+    viewer.setAuto(next);
+    autoBtn.classList.toggle('on', next);
+  });
+  document.getElementById('reset').addEventListener('click', () => viewer.reset());
+</script>
+</body>
+</html>
