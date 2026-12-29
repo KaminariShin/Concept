@@ -13,15 +13,15 @@
 
 <div class="panel top">
   <h1>РАЙОН · ЗАПИСАННЫЙ ФОРМАТ</h1>
-  <div class="sub">6 чанков (4 открытых, 2 коридорных) · слои 0–3 · крыши, стены, трубы, кран, провалы</div>
+  <div class="sub">6 чанков (4 открытых, 2 коридорных) · перепад между чанками 8 м · слои 0–3 показаны объёмами</div>
   <div class="legend">
-    <span class="dot" style="background:#7fd4ff"></span><span><b>Слой 3 · fast</b> — верхний ярус, режет углы буфера (25% поворотов)</span>
-    <span class="dot" style="background:#ff7a1c"></span><span><b>Слой 2 · base</b> — основной путь, повторяет 75% поворотов буфера</span>
-    <span class="dot" style="background:#9aa4b0"></span><span><b>Слой 1 · буфер</b> — тоже зона забега, виляет и имеет свои риски</span>
+    <span class="dot" style="background:#7fd4ff"></span><span><b>Слой 3 · fast</b> — голубые балки в объёме 14–20 м, режут углы буфера</span>
+    <span class="dot" style="background:#ff7a1c"></span><span><b>Слой 2 · base</b> — крыши в объёме 6–14 м с оранжевыми зацепками</span>
+    <span class="dot" style="background:#9aa4b0"></span><span><b>Слой 1 · буфер</b> — синеватые крыши 0–6 м, виляют и имеют свои провалы</span>
     <span class="dot" style="background:#ff2d2d"></span><span><b>Слой 0 · пустота</b> — смертельное падение</span>
     <span class="dot" style="background:#27d97f"></span><span><b>Арка-хаб</b> — конец района: перк, артефакты, покупка шансов</span>
   </div>
-  <div class="note">Примитивы собраны по спецификации: крыши, стены с оранжевыми зацепками, трубы, кран, вентиляция, нижние крыши буфера и провалы. Белая капсула — игрок, для масштаба. Вращение мышью, зум колесом.</div>
+  <div class="note">Каждый слой обведён полупрозрачным объёмом своего цвета — это и есть слоистость. Внутри: крыши, стены с зацепками, пандусы и трубы между слоями, кран, вентиляция, провалы. Белая капсула — игрок, для масштаба.</div>
 </div>
 
 <div class="panel ctrl">
@@ -48,8 +48,8 @@
   });
 </script>
 <script type="module">
-  import { createViewer } from './lib.js?v=6';
-  import { buildRecorded } from './build.js?v=6';
+  import { createViewer } from './lib.js?v=7';
+  import { buildRecorded } from './build.js?v=7';
 
   let viewer;
   try {
