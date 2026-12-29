@@ -13,15 +13,14 @@
 
 <div class="panel top">
   <h1>РАЙОН · ЗАПИСАННЫЙ ФОРМАТ</h1>
-  <div class="sub">6 чанков (4 открытых, 2 коридорных) · перепад между чанками 8 м · слои 0–3 показаны объёмами</div>
+  <div class="sub">6 зданий от 8 до 13 этажей · подъём 26 → 42 м · слои перемешаны, а не полосами</div>
   <div class="legend">
-    <span class="dot" style="background:#7fd4ff"></span><span><b>Слой 3 · fast</b> — голубые балки в объёме 14–20 м, режут углы буфера</span>
-    <span class="dot" style="background:#ff7a1c"></span><span><b>Слой 2 · base</b> — крыши в объёме 6–14 м с оранжевыми зацепками</span>
-    <span class="dot" style="background:#9aa4b0"></span><span><b>Слой 1 · буфер</b> — синеватые крыши 0–6 м, виляют и имеют свои провалы</span>
-    <span class="dot" style="background:#ff2d2d"></span><span><b>Слой 0 · пустота</b> — смертельное падение</span>
-    <span class="dot" style="background:#27d97f"></span><span><b>Арка-хаб</b> — конец района: перк, артефакты, покупка шансов</span>
+    <span class="dot" style="background:#ff7a1c"></span><span><b>1 · крыши</b> — основной путь: крыши разной высоты вплотную и с просветами, переправы досками</span>
+    <span class="dot" style="background:#8fd0c8"></span><span><b>2 · леса и быт</b> — строительные леса на фасадах, настилы, бельевые верёвки, кондиционеры</span>
+    <span class="dot" style="background:#7fd4ff"></span><span><b>3 · техника</b> — краны, подвесные площадки, огрызки лесов на крышах</span>
+    <span class="dot" style="background:#ff5a3c"></span><span><b>0 · фасады и промежутки</b> — стены между домами; туда падать смертельно, красные кольца — провалы</span>
   </div>
-  <div class="note">Каждый слой обведён полупрозрачным объёмом своего цвета — это и есть слоистость. Внутри: крыши, стены с зацепками, пандусы и трубы между слоями, кран, вентиляция, провалы. Белая капсула — игрок, для масштаба.</div>
+  <div class="note">Город: здания вплотную и с просветами, недострой, леса на фасадах, техника сверху. Слои — это типы поверхностей, вплетённые друг в друга: крыши, леса, краны и фасады. Белая капсула — игрок, для масштаба.</div>
 </div>
 
 <div class="panel ctrl">
@@ -48,8 +47,8 @@
   });
 </script>
 <script type="module">
-  import { createViewer } from './lib.js?v=7';
-  import { buildRecorded } from './build.js?v=7';
+  import { createViewer } from './lib.js?v=8';
+  import { buildRecorded } from './build.js?v=8';
 
   let viewer;
   try {

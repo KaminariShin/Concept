@@ -15,10 +15,10 @@
   <h1>ВАРИАНТ ИЗ ОБСУЖДЕНИЯ</h1>
   <div class="sub">Базовая нить + свободное окружение. В документы не внесён. Крыши, стены, краны — примитивами.</div>
   <div class="legend">
-    <span class="dot" style="background:#ff7a1c"></span><span><b>Нить</b> — базовые чанки, провалидированы: район проходим всегда</span>
-    <span class="dot" style="background:#ffd23f"></span><span><b>Окружение</b> — генерируется после нити: слои 1 и 3, боковые пути, тайники</span>
-    <span class="dot" style="background:#ffd23f"></span><span><b>Кольца</b> — точки воссоединения с нитью, не реже 40 м</span>
-    <span class="dot" style="background:#ff2d2d"></span><span><b>Красное</b> — провалы в пустоту внутри свободных зон</span>
+    <span class="dot" style="background:#ff7a1c"></span><span><b>Нить</b> — 10 зданий с крышами, переправами и зацепками: провалидированы</span>
+    <span class="dot" style="background:#ffd23f"></span><span><b>Окружение</b> — недостроенные коробки, леса, краны, генерируются после нити</span>
+    <span class="dot" style="background:#ffd23f"></span><span><b>Кольца</b> — точки воссоединения с нитью</span>
+    <span class="dot" style="background:#ff2d2d"></span><span><b>Красное</b> — провалы в промежутки между домами</span>
   </div>
   <div class="note">Если окружение не сошлось — район остаётся одной нитью. <b>Не брак, а деградация.</b></div>
 </div>
@@ -47,8 +47,8 @@
   });
 </script>
 <script type="module">
-  import { createViewer } from './lib.js?v=7';
-  import { buildHybrid } from './build.js?v=7';
+  import { createViewer } from './lib.js?v=8';
+  import { buildHybrid } from './build.js?v=8';
 
   let viewer;
   try {
